@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import QRCode from 'qrcode';
 import { QUESTIONS, STATIONS, COLORS, makeCodename, BOT_NAMES, botDossier, DEFAULT_OPTIONS, YESNO } from './game-data.js';
 import { generateConversation, clueCardText, answerQuestion, llmStats } from './llm.js';
+import { attachMarket } from './market.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -374,7 +375,7 @@ function startRound(minutes) {
   const endsAt = now() + minutes * 60000;
   for (const g of groups) {
     const roomId = rid(4);
-    rooms[roomId] = { members: g.map(p => p.pid), messages: [{ from: null, text: '🔒 Secure channel open. Find out who they are — without saying your name!', t: now() }] };
+    rooms[roomId] = { members: g.map(p => p.pid), messages: [] };
     for (const p of g) { p.roomId = roomId; p.cluesUsed = 0; }
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) markMet(g[i].pid, g[j].pid, 'chat');
   }
@@ -967,6 +968,10 @@ app.disable('x-powered-by');
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'play.html')));
 app.get('/screen', (req, res) => res.sendFile(path.join(__dirname, 'public', 'screen.html')));
 app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host.html')));
+// 📈 Day 2 game: Market Mayhem
+app.get('/market', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'play.html')));
+app.get('/market/screen', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'screen.html')));
+app.get('/market/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'host.html')));
 app.get('/healthz', (req, res) => res.json({ ok: true, players: players().length, phase: game.phase }));
 app.get('/qr.svg', async (req, res) => {
   const u = String(req.query.u || '').slice(0, 300);
@@ -977,6 +982,7 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: '5m' }));
 
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 64 * 1024, pingInterval: 20000 });
+const market = attachMarket({ io, hostKey: HOST_KEY, dataDir: DATA_DIR, publicUrl: PUBLIC_URL });
 
 const onlineCount = {};
 const online = pid => (onlineCount[pid] || 0) > 0;
@@ -1238,6 +1244,7 @@ server.listen(PORT, () => {
   console.log(`\n🎄 Secret Santa Thanks running on http://localhost:${PORT}`);
   console.log(`   Phones:      ${PUBLIC_URL || `http://localhost:${PORT}`}/`);
   console.log(`   Big screen:  /screen      Host panel: /host`);
+  console.log(`   Day 2 📈:    /market (phones)   /market/screen   /market/host`);
   console.log(`   HOST_KEY:    ${process.env.HOST_KEY ? '(from env)' : HOST_KEY}`);
   console.log(`   Session:     ${game.session ? `"${game.session.name}" (${sessDir(game.session.id)})` : 'none. Start one from /host'}`);
   console.log(`   LLM:         ${llmStats.enabled ? `Gemini ${llmStats.model}` : 'OFFLINE templates (set GEMINI_API_KEY)'}\n`);

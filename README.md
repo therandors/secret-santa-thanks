@@ -14,6 +14,7 @@ A Christmas party detective game for about 50 coworkers.
 | `/` | everyone's phone | join, dossier, case files, suspect board, interrogation chat, results |
 | `/screen` | projector | animated village, speech bubbles, reveal show, leaderboard |
 | `/host` | you | run the game phases, test bots, Gemini status, roster |
+| `/market` … | Day 2 | Market Mayhem (see below) |
 
 ## How the game works
 1. **Dossier.** Each player answers 12 questions on their phone, ideally before the party:
@@ -87,6 +88,31 @@ data/
 **Past sessions** are listed in `/host` while no game is running. Each finished one has **📊 Results** (full leaderboard, awards and the codename ↔ name reveal), **📺 Big screen** (replays its podium, leaderboard and awards on the projector, with a ⏹ Stop button) and **⬇️ Transcript** (downloads `transcript.md`).
 
 **End session & save** computes scores, writes the transcript and results, and sends every phone back to the welcome screen. Unfinished sessions (for example after a crash) can be resumed from the past-sessions list in `/host`.
+
+## 📈 Day 2: Market Mayhem
+A live stock market for the whole room, running on the same server.
+
+| URL | Who |
+|---|---|
+| `/market` | phones: trade, portfolio, news and insider tips |
+| `/market/screen` | projector: live charts, top traders, news ticker, event animations, podium |
+| `/market/host` | host: same host key as Day 1 |
+
+- **Cookies, not money:** everyone gets **1,000 🍪 cookies** *because here we're all employee-owners* to trade 6 silly companies invented by Gemini (with built-in fallbacks). Shares start at 10 🍪.
+- **Prices:** they move with **the crowd's buying and selling** (that pressure fades after about 30 seconds), plus **breaking news** written by Gemini. Good news is slightly more common, and there's a gentle upward drift, so smart investing pays.
+- **Timeline** (runs by itself; round lengths are set in the host panel, default 9 / 9 / 8 minutes):
+  - **Round 1:** calm news.
+  - **Round 2:** an IPO, plus 🤫 insider tips (70% true, 30% rumors) sent to random players a minute before news.
+  - **Round 3:** 💥 crash (−25%), 🎁 dividends (5% cash), a 🔒 30-second trading freeze, then huge news and the 🔔 final bell.
+- **Host controls:** pause/resume, next event now, breaking news now, final bell now, show results, start Share the Joy, pour the Cookie Trust, end game & save. Past games can be viewed or replayed on the big screen.
+- **Share the joy (ESOP finale):**
+  1. **🔔 Final bell:** every share turns into cookies, and the podium celebrates the top traders.
+  2. **🎁 Share the Joy** (host starts it, default 2 min): anyone above 1,000 🍪 gifts cookies to fellow employee-owners from their phone, with a message. Gifts fly across the big screen.
+  3. **🫙 ESOP Cookie Trust:** whatever winnings above 1,000 are left get split **equally among everyone**. It pours automatically when the timer ends, or the host pours it early. *"😂 We all own it, so when anyone wins, everyone wins! That's the ESOP spirit."*
+  - Cookies are never created or lost by sharing: the total at the bell equals the total after the jar.
+  - Phones show each person's "cookie story": start → bell → gifted → received → jar → taking home.
+- **Awards:** 🥇🥈🥉 top traders, 🐺 Wolf of North Pole Street (best trade), 💎 Diamond Hands, 🗞️ Rumor Mill, ⚡ Fastest Fingers, 📉 Buy High, Sell Low, 💝 Most Generous, 🎁 Most Gifted.
+- **Saved data:** `data/market/games/<id>/` (`state.json`, `log.jsonl` with every trade and news story, `results.json`, `meta.json`).
 
 ## Run locally
 ```bash

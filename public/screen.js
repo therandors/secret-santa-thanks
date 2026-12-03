@@ -1898,9 +1898,7 @@
     if (!prev) return;
     const p = st.phase;
     if (p === 'village' && prev.phase === 'lobby') banner('🎄 MISSION START', 'The Village Awakens', 'Blend in. Listen closely. Trust no elf.', 'gold');
-    else if (p === 'village' && prev.phase === 'interrogation') banner('🔓 CHANNELS CLOSED', `Round ${prev.round ? prev.round.n : ''} Complete`, 'Back to the village, agents…', 'ice');
-    else if (p === 'interrogation' && (prev.phase !== 'interrogation' || (st.round && prev.round && st.round.n !== prev.round.n)))
-      banner('🔒 SECURE CHANNELS OPEN', `Interrogation Round ${st.round ? st.round.n : ''}`, 'Check your phones!', 'red');
+    // (no banners when chat rounds open or close: the game just flows on)
     else if (p === 'finalcall' && prev.phase !== 'finalcall') banner('⏰ FINAL CALL', 'Lock Your Guesses', 'Time is running out, agents!', 'red');
     // reveal & results have their own full-screen intros, so no banner there
     if ((p === 'reveal' || p === 'results') && p !== prev.phase) { bannerQ.length = 0; for (const el of $('banners').children) el.classList.add('out'); flashA = 0.35; }

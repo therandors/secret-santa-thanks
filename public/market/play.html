@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<title>Market Mayhem · North Pole Stock Exchange</title>
+<style>
+  :root { --bg:#0b1220; --bg2:#121b2e; --card:#16213a; --line:#24314f; --ink:#eef3ff; --muted:#93a3c4; --up:#2ee58f; --down:#ff5c7a; --gold:#ffd166; --accent:#4cc9f0; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .hidden { display:none !important; }
+  #app { max-width: 560px; height: 100dvh; margin: 0 auto; display:flex; flex-direction:column; position:relative; overflow:hidden; background: radial-gradient(120% 60% at 50% -10%, #1c2b52, var(--bg) 60%); }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .btn { border:0; border-radius: 14px; padding: 13px 18px; font-weight: 800; min-height: 50px; cursor: pointer; }
+  .btn.buy { background: var(--up); color: #04210f; } .btn.sell { background: var(--down); color: #2a0610; } .btn.gold { background: var(--gold); color:#2b1d00; }
+  .btn.ghost { background: var(--card); border:1px solid var(--line); }
+  .btn:disabled { opacity: .4; }
+  .input { width:100%; padding: 14px; border-radius: 12px; border:1px solid var(--line); background: var(--bg2); outline:none; }
+  .input:focus { border-color: var(--accent); }
+  .muted { color: var(--muted); font-size: .9rem; }
+
+  /* join */
+  .join { flex:1; display:flex; flex-direction:column; justify-content:center; padding: 24px; text-align:center; gap: 14px; }
+  .logo { font-size: 3.6rem; }
+  .join h1 { margin: 0; font-size: 2rem; letter-spacing: .02em; }
+  .join .sub { color: var(--gold); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-size: .8rem; }
+
+  /* header */
+  header { padding: calc(12px + env(safe-area-inset-top)) 16px 12px; border-bottom: 1px solid var(--line); background: rgba(11,18,32,.85); backdrop-filter: blur(8px); }
+  .hrow { display:flex; align-items:center; gap: 10px; }
+  .worth { font-size: 1.9rem; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .pill { font-size: .75rem; font-weight: 800; padding: 4px 10px; border-radius: 99px; background: var(--card); border:1px solid var(--line); white-space: nowrap; }
+  .pill.live { background: rgba(46,229,143,.15); border-color: rgba(46,229,143,.4); color: var(--up); }
+  .pill.frozen { background: rgba(76,201,240,.15); border-color: rgba(76,201,240,.5); color: var(--accent); }
+  .pill.closed { background: rgba(255,92,122,.15); border-color: rgba(255,92,122,.4); color: var(--down); }
+  .rank { margin-left:auto; text-align:right; }
+  .rank b { font-size: 1.4rem; color: var(--gold); }
+
+  /* tabs */
+  .scroll { flex:1; overflow-y:auto; -webkit-overflow-scrolling: touch; padding: 10px 12px 20px; }
+  nav { display:flex; border-top:1px solid var(--line); background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex:1; background:none; border:0; padding: 9px 0 11px; color: var(--muted); font-size: .78rem; font-weight: 700; display:flex; flex-direction:column; align-items:center; gap: 2px; position: relative; min-height: 58px; }
+  nav button .ico { font-size: 1.3rem; }
+  nav button[aria-selected="true"] { color: var(--ink); }
+  nav .badge { position:absolute; top: 5px; left: calc(50% + 8px); background: var(--down); color:#fff; border-radius: 99px; font-size: .65rem; padding: 1px 6px; }
+
+  /* company cards */
+  .co { display:grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items:center; background: var(--card); border:1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 9px; width:100%; text-align:left; cursor:pointer; }
+  .co:active { transform: scale(.99); }
+  .co .em { font-size: 1.9rem; text-align:center; }
+  .co .nm { font-weight: 800; white-space: nowrap; overflow:hidden; text-overflow: ellipsis; }
+  .co .tk { font-size: .78rem; color: var(--muted); font-weight: 700; letter-spacing: .08em; }
+  .co .own { font-size: .72rem; color: var(--gold); font-weight: 800; }
+  .co .px { text-align:right; font-variant-numeric: tabular-nums; }
+  .co .px b { display:block; font-size: 1.15rem; }
+  .co .px small { font-weight: 800; }
+  .co canvas { grid-column: 1 / -1; width: 100%; height: 34px; }
+  .flash-up { animation: fu .6s; } .flash-down { animation: fd .6s; }
+  @keyframes fu { 30% { background: rgba(46,229,143,.18); } } @keyframes fd { 30% { background: rgba(255,92,122,.18); } }
+
+  /* sheets */
+  .scrim { position:absolute; inset:0; background: rgba(0,0,0,.55); z-index: 30; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; z-index:31; background: var(--bg2); border-radius: 22px 22px 0 0; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92%; overflow-y:auto; animation: up .22s ease-out; border-top: 1px solid var(--line); }
+  @keyframes up { from { transform: translateY(100%); } }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+  .sheet h2 { margin: 0; font-size: 1.3rem; }
+  .qty { display:flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .qty button { flex: 1 0 auto; min-width: 54px; background: var(--card); border:1px solid var(--line); border-radius: 12px; padding: 10px 8px; font-weight: 800; }
+  .qty button[aria-pressed="true"] { background: var(--accent); color: #002433; border-color: var(--accent); }
+  .tradebtns { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .kv { display:flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+
+  /* news */
+  .news { background: var(--card); border:1px solid var(--line); border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; }
+  .news.tip { border-color: rgba(255,209,102,.6); background: rgba(255,209,102,.08); }
+  .news .t { font-size: .72rem; color: var(--muted); font-weight: 700; }
+  .h2 { font-size: .8rem; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 14px 4px 8px; }
+
+  /* breaking banner + toast */
+  #breaking { position:absolute; left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); z-index: 40; border-radius: 16px; padding: 12px 14px; background: linear-gradient(135deg, #b4182f, #7a0f1f); box-shadow: 0 10px 30px rgba(0,0,0,.5); animation: drop .35s cubic-bezier(.2,1.4,.4,1); }
+  #breaking.good { background: linear-gradient(135deg, #0f8a52, #075c36); } #breaking.info { background: linear-gradient(135deg, #1f5fa8, #123e70); }
+  #breaking .k { font-size: .72rem; font-weight: 900; letter-spacing: .14em; opacity: .9; }
+  @keyframes drop { from { transform: translateY(-140%); } }
+  #toast { position:absolute; left:50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; background: #2b3a5c; padding: 11px 16px; border-radius: 12px; font-weight: 700; font-size: .92rem; max-width: 92%; text-align:center; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  #toast.err { background: var(--down); color: #2a0610; }
+  .bigcenter { text-align:center; padding: 30px 10px; }
+  .bigcenter .rk { font-size: 4rem; font-weight: 900; color: var(--gold); line-height: 1; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- join -->
+  <section id="sJoin" class="join hidden">
+    <div class="logo" aria-hidden="true">📈🎅</div>
+    <div class="sub">North Pole Stock Exchange</div>
+    <h1>Market Mayhem</h1>
+    <p class="muted" id="joinText">🤝 Everyone gets 1,000 🍪, because here we're all employee-owners! Trade silly companies, and at the end the winners share their cookies with everyone.</p>
+    <div id="joinForm">
+      <label for="name" class="muted" style="display:block;text-align:left;margin-bottom:6px">Your name</label>
+      <input id="name" class="input" maxlength="40" autocomplete="name" placeholder="First and last name">
+      <button class="btn gold" id="joinBtn" style="width:100%;margin-top:12px">Start trading 📈</button>
+    </div>
+  </section>
+
+  <!-- main -->
+  <section id="sMain" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+    <header>
+      <div class="hrow">
+        <div>
+          <div class="muted" style="font-size:.78rem;font-weight:700">YOUR COOKIE JAR</div>
+          <div class="worth" id="worth">1,000 🍪</div>
+          <div class="muted" id="cashLine"></div>
+        </div>
+        <div class="rank"><span id="status" class="pill"></span><div style="margin-top:6px"><b id="rank">#–</b> <span class="muted" id="rankOf"></span></div></div>
+      </div>
+    </header>
+    <div class="scroll" id="tabMarket" role="tabpanel" aria-label="Market"></div>
+    <div class="scroll hidden" id="tabPort" role="tabpanel" aria-label="Portfolio"></div>
+    <div class="scroll hidden" id="tabNews" role="tabpanel" aria-label="News"></div>
+    <nav role="tablist">
+      <button role="tab" data-tab="Market" aria-selected="true"><span class="ico" aria-hidden="true">📊</span>Market</button>
+      <button role="tab" data-tab="Port" aria-selected="false"><span class="ico" aria-hidden="true">💼</span>Portfolio</button>
+      <button role="tab" data-tab="News" aria-selected="false"><span class="ico" aria-hidden="true">📰</span>News<span id="bNews" class="badge hidden"></span></button>
+    </nav>
+  </section>
+
+  <div id="sheetHost"></div>
+  <div id="breaking" class="hidden" role="status" aria-live="assertive"></div>
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const h = (tag, a = {}, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(a)) { if (v == null || v === false) continue; if (k === 'class') el.className = v; else if (k === 'style') el.style.cssText = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c))); return el; };
+  const ck = x => Number(x).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' 🍪';
+  const ck0 = x => Math.round(x).toLocaleString() + ' 🍪';
+  const pct = x => (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
+  const fmtT = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('mm_' + k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem('mm_' + k, JSON.stringify(v)) };
+
+  const socket = io('/market', { transports: ['websocket', 'polling'] });
+  let me = null, mkt = null, skew = 0, tab = 'Market', sheet = null, seenNews = store.get('seenNews', 0);
+  const lastPx = {};
+
+  let toastT; function toast(t, err) { const el = $('toast'); el.textContent = t; el.className = err ? 'err' : ''; clearTimeout(toastT); toastT = setTimeout(() => el.className = 'hidden', 2600); }
+  let brT; function breaking(kicker, text, cls) { const el = $('breaking'); el.className = cls || ''; el.replaceChildren(h('div', { class: 'k' }, kicker), h('div', { style: 'font-weight:800;margin-top:2px' }, text)); clearTimeout(brT); brT = setTimeout(() => el.className = 'hidden', 6500); }
+  const show = id => { for (const s of ['sJoin', 'sMain']) $(s).classList.toggle('hidden', s !== id); };
+
+  socket.on('connect', () => socket.emit('hello', { token: store.get('token', null) }));
+  socket.on('mk:reset', () => { localStorage.removeItem('mm_token'); localStorage.removeItem('mm_seenNews'); location.reload(); });
+  socket.on('mk:toast', m => toast(m.text, m.error));
+  socket.on('mk:joined', ({ token }) => store.set('token', token));
+  socket.on('mk:needJoin', ({ open, game, reason }) => {
+    show('sJoin');
+    $('joinForm').classList.toggle('hidden', !open);
+    $('joinText').textContent = open ? `🤝 Everyone gets 1,000 🍪, because here we're all employee-owners! Trade silly companies, and at the end the winners share their cookies with everyone.${game ? ` · ${game}` : ''}`
+      : reason === 'none' ? '⏳ Waiting for the host to open the market. This page refreshes by itself.' : '🔔 The market has closed for today.';
+  });
+  $('joinBtn').onclick = () => socket.emit('join', { name: $('name').value });
+  $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+
+  socket.on('mk:me', d => { me = d; show('sMain'); render(); });
+  socket.on('mk:prices', d => { mkt = d; skew = d.now - Date.now(); if (me) render(); });
+  socket.on('mk:gifted', g => { navigator.vibrate?.([80, 40, 80]); breaking('🎁 YOU GOT COOKIES!', `${g.from} sent you ${g.amount.toLocaleString()} 🍪${g.msg ? `: "${g.msg}"` : ''}`, 'good'); });
+  socket.on('mk:tip', ({ text }) => { navigator.vibrate?.([60, 40, 60]); breaking('🤫 INSIDER TIP · JUST FOR YOU', text, 'info'); });
+  socket.on('mk:event', ev => {
+    const n = ev.news;
+    if (ev.type === 'news') { navigator.vibrate?.(120); breaking(n.big ? '🚨 HUGE BREAKING NEWS' : '📰 BREAKING NEWS', n.headline, n.dir > 0 ? 'good' : ''); }
+    else if (ev.type === 'ipo') breaking('🚀 NEW IPO', n.headline, 'good');
+    else if (ev.type === 'crash') { navigator.vibrate?.([200, 80, 200]); breaking('💥 MARKET CRASH', n.headline); }
+    else if (ev.type === 'dividend') breaking('🎁 DIVIDEND DAY', n.headline, 'good');
+    else if (ev.type === 'freeze') breaking('🔒 TRADING FREEZE', n.headline, 'info');
+    else if (ev.type === 'open') breaking('🔔 THE MARKET IS OPEN', 'Start trading! Buy low, sell high.', 'good');
+    else if (ev.type === 'round') breaking(`🔔 ROUND ${ev.n}`, ev.n === 3 ? 'Final round. Anything can happen!' : 'More news, more chaos. Keep trading!', 'info');
+    else if (ev.type === 'bell') { navigator.vibrate?.(300); breaking('🔔 FINAL BELL', 'The market is closed. Watch the big screen for the winners!'); }
+    else if (ev.type === 'sharing') { navigator.vibrate?.([100, 50, 100]); breaking('🎁 SHARE THE JOY', 'Winners: gift your extra cookies to fellow employee-owners!', 'good'); setTab('Market'); }
+    else if (ev.type === 'jar') { navigator.vibrate?.([100, 50, 100, 50, 300]); breaking('🫙 THE ESOP COOKIE TRUST', `😂 Everyone gets +${ev.jar.share.toLocaleString()} 🍪! We all own it, so when anyone wins, everyone wins!`, 'good'); }
+    else if (ev.type === 'pause') toast('⏸ Trading paused by the host');
+    else if (ev.type === 'resume') toast('▶️ Trading resumed!');
+  });
+
+  // ------------------------------------------------------------ render
+  const coByT = t => mkt?.companies.find(c => c.ticker === t);
+  function statusPill() {
+    const el = $('status'); const t = Date.now() + skew;
+    if (!mkt || me.phase === 'lobby') { el.className = 'pill'; el.textContent = '⏳ Opens soon'; return; }
+    if (me.phase === 'sharing') { el.className = 'pill live'; el.textContent = '🎁 Sharing'; return; }
+    if (me.phase === 'jar') { el.className = 'pill live'; el.textContent = '🫙 Shared!'; return; }
+    if (me.phase === 'results' || me.phase === 'closed') { el.className = 'pill closed'; el.textContent = '🔔 Closed'; return; }
+    if (mkt.paused) { el.className = 'pill'; el.textContent = '⏸ Paused'; return; }
+    if (mkt.freezeUntil > t) { el.className = 'pill frozen'; el.textContent = `🔒 Frozen ${fmtT(mkt.freezeUntil - t)}`; return; }
+    el.className = 'pill live'; el.textContent = `● LIVE · R${mkt.round}${mkt.roundEndsAt ? ' · ' + fmtT(mkt.roundEndsAt - t) : ''}`;
+  }
+  function spark(canvas, pts, up) {
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = canvas.clientWidth || 300, hh = canvas.clientHeight || 34;
+    if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = hh * dpr; }
+    const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
+    if (!pts || pts.length < 2) return;
+    const mn = Math.min(...pts), mx = Math.max(...pts), r = (mx - mn) || 1;
+    g.beginPath(); pts.forEach((p, i) => { const x = i / (pts.length - 1) * w, y = hh - 3 - (p - mn) / r * (hh - 6); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = up ? '#2ee58f' : '#ff5c7a'; g.lineWidth = 2; g.stroke();
+    g.lineTo(w, hh); g.lineTo(0, hh); g.closePath(); g.fillStyle = up ? 'rgba(46,229,143,.12)' : 'rgba(255,92,122,.12)'; g.fill();
+  }
+  function render() {
+    $('worth').textContent = ck(me.worth);
+    const gain = me.worth / me.startCash - 1;
+    $('cashLine').replaceChildren('In hand ', h('b', {}, ck(me.cash)), ' · ', h('span', { class: gain >= 0 ? 'up' : 'down' }, pct(gain * 100)));
+    const rk = me.results?.rank || me.rank;   // after the bell, keep showing the trading rank
+    $('rank').textContent = rk ? `#${rk}` : '#–'; $('rankOf').textContent = `of ${me.total}`;
+    statusPill();
+    renderMarket(); renderPort(); renderNews();
+    if (sheet && !sheet.gift) renderSheet();
+  }
+  function renderMarket() {
+    const box = $('tabMarket');
+    if (me.phase === 'sharing' && me.share) return renderSharing(box);
+    if (me.phase === 'jar' && me.share) return renderJar(box);
+    if (me.phase === 'results' && me.results) return renderResults(box);
+    if (!mkt?.companies.length) { box.replaceChildren(h('div', { class: 'bigcenter muted' }, '⏳ Companies are being listed…')); return; }
+    const own = Object.fromEntries(me.holdings.map(x => [x.ticker, x.shares]));
+    const intro = me.phase === 'lobby' ? h('div', { class: 'news', style: 'text-align:center' }, '🤝 You got 1,000 🍪, because here we\'re all employee-owners! ⏳ The market opens soon. Pick your favorites and get ready!') : null;
+    box.replaceChildren(...[intro, ...mkt.companies.map(c => {
+      const prev = lastPx[c.ticker]; lastPx[c.ticker] = c.price;
+      const flash = prev != null && Math.abs(c.price - prev) / prev > 0.004 ? (c.price > prev ? 'flash-up' : 'flash-down') : '';
+      const cv = h('canvas', { 'aria-hidden': 'true' });
+      const card = h('button', { class: 'co ' + flash, onclick: () => openSheet(c.ticker), 'aria-label': `${c.name}, ${ck(c.price)}, ${pct(c.chg)}` },
+        h('span', { class: 'em', 'aria-hidden': 'true' }, c.emoji),
+        h('span', { style: 'min-width:0' }, h('div', { class: 'nm' }, c.name), h('div', { class: 'tk' }, c.ticker, own[c.ticker] ? h('span', { class: 'own' }, ` · you own ${own[c.ticker]}`) : '')),
+        h('span', { class: 'px' }, h('b', {}, ck(c.price)), h('small', { class: c.chg >= 0 ? 'up' : 'down' }, pct(c.chg))), cv);
+      requestAnimationFrame(() => spark(cv, c.spark, c.chg >= 0));
+      return card;
+    })].filter(Boolean));
+  }
+  function renderPort() {
+    const box = $('tabPort');
+    const rows = me.holdings.map(x => { const c = coByT(x.ticker), val = c ? x.shares * c.price : x.value, pl = val - x.cost;
+      return h('div', { class: 'co', style: 'cursor:pointer', onclick: () => openSheet(x.ticker) }, h('span', { class: 'em' }, c?.emoji || '🏢'),
+        h('span', {}, h('div', { class: 'nm' }, c?.name || x.ticker), h('div', { class: 'tk' }, `${x.shares} shares · avg ${ck(x.cost / x.shares)}`)),
+        h('span', { class: 'px' }, h('b', {}, ck(val)), h('small', { class: pl >= 0 ? 'up' : 'down' }, (pl >= 0 ? '+' : '−') + ck(Math.abs(pl))))); });
+    box.replaceChildren(
+      h('div', { class: 'h2' }, '💼 Your shares'), ...(rows.length ? rows : [h('div', { class: 'news muted' }, 'You don\'t own any shares yet. Tap a company in Market to buy.')]),
+      me.dividends ? h('div', { class: 'news' }, `🎁 Dividends received: ${ck(me.dividends)}`) : null,
+      h('div', { class: 'h2' }, '🧾 Recent trades'),
+      ...(me.trades.length ? [...me.trades].reverse().map(t => h('div', { class: 'kv' }, h('span', {}, `${t.side === 'buy' ? '🟢 Bought' : '🔴 Sold'} ${t.n} ${t.ticker}`),
+        h('span', {}, `@ ${ck(t.price)}`, t.profit != null ? h('b', { class: t.profit >= 0 ? 'up' : 'down', style: 'margin-left:8px' }, (t.profit >= 0 ? '+' : '−') + ck(Math.abs(t.profit))) : ''))) : [h('div', { class: 'muted' }, 'No trades yet.')]));
+  }
+  function renderNews() {
+    const items = [...me.news.map(n => ({ ...n, tip: false })), ...me.tips.map(t => ({ t: t.t, headline: t.text, tip: true }))].sort((a, b) => b.t - a.t);
+    $('tabNews').replaceChildren(h('div', { class: 'h2' }, '📰 Breaking news & 🤫 tips'), ...(items.length ? items.map(n => h('div', { class: 'news' + (n.tip ? ' tip' : '') },
+      h('div', { class: 't' }, n.tip ? '🤫 INSIDER TIP (could be a rumor!)' : new Date(n.t - skew).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), n.headline)) : [h('div', { class: 'muted' }, 'No news yet. Stay tuned…')]));
+    const unseen = me.news.length + me.tips.length - seenNews;
+    $('bNews').textContent = unseen; $('bNews').classList.toggle('hidden', unseen <= 0 || tab === 'News');
+    if (tab === 'News') { seenNews = me.news.length + me.tips.length; store.set('seenNews', seenNews); }
+  }
+  function renderSharing(box) {
+    const sh = me.share, can = Math.floor(sh.giftable), left = Math.max(0, sh.endsAt - (Date.now() + skew));
+    box.replaceChildren(
+      h('div', { class: 'news', style: 'text-align:center;border-color:rgba(46,229,143,.5);background:rgba(46,229,143,.07)' },
+        h('div', { style: 'font-size:2.4rem' }, '🎁'), h('div', { style: 'font-size:1.3rem;font-weight:900' }, 'Share the Joy'),
+        h('div', { class: 'muted' }, 'We\'re all employee-owners: everything won above 1,000 🍪 gets shared. Gift some to fellow employee-owners you appreciate. Whatever is left goes into the ESOP Cookie Trust for everyone.'),
+        h('div', { style: 'margin-top:10px;font-weight:800' }, `⏱ ${fmtT(left)} left`)),
+      can >= 1 ? h('div', { class: 'news', style: 'text-align:center' }, h('div', { class: 'muted' }, 'Cookies you can gift'), h('div', { style: 'font-size:2.4rem;font-weight:900;color:var(--gold)' }, ck0(can)),
+        h('button', { class: 'btn buy', style: 'width:100%;margin-top:8px', onclick: openGift }, '🎁 Gift cookies to a fellow employee-owner'))
+        : h('div', { class: 'news', style: 'text-align:center' }, sh.profit > 0 ? `You've shared all ${ck0(sh.profit)} of your winnings. Thank you! 💝` : 'You didn\'t finish above 1,000 🍪 this time, but fellow employee-owners may gift you cookies, and the ESOP Cookie Trust is coming for everyone! 🫙'),
+      sh.got.length ? h('div', { class: 'h2' }, `🎁 Gifts for you · ${ck0(sh.received)}`) : null,
+      ...sh.got.slice().reverse().map(g => h('div', { class: 'news tip' }, h('b', {}, `${g.from} → you · ${g.amount} 🍪`), g.msg ? h('div', {}, `"${g.msg}"`) : null)),
+      sh.sent.length ? h('div', { class: 'h2' }, `💝 You gave · ${ck0(sh.given)}`) : null,
+      ...sh.sent.slice().reverse().map(g => h('div', { class: 'news' }, `${g.amount} 🍪 → ${g.to}`, g.msg ? h('div', { class: 'muted' }, `"${g.msg}"`) : null)));
+  }
+  function renderJar(box) {
+    const sh = me.share, j = sh.jar || {};
+    const row = (k, v, cls) => h('div', { class: 'kv' }, h('span', {}, k), h('b', { class: cls || '' }, v));
+    box.replaceChildren(
+      h('div', { class: 'bigcenter' }, h('div', { style: 'font-size:3.4rem' }, '🫙'), h('div', { style: 'font-size:1.3rem;font-weight:900' }, 'The ESOP Cookie Trust'),
+        h('div', { class: 'muted', style: 'margin-top:6px' }, `${j.givers} employee-owners filled it with ${ck0(j.total || 0)}, split equally among all ${j.people}.`),
+        h('div', { style: 'font-size:2.6rem;font-weight:900;color:var(--gold);margin-top:10px' }, `+${ck0(j.share || 0)}`), h('div', { class: 'muted' }, 'for everyone, including you 💛'),
+        h('div', { style: 'margin-top:14px;font-size:1.25rem;font-weight:900' }, h('span', { style: 'font-size:2.2rem;vertical-align:middle' }, '😂 '), 'We all own it, so when anyone wins, everyone wins!'),
+        h('div', { style: 'color:var(--gold);font-weight:800' }, 'That\'s the ESOP spirit. Merry Christmas 🎄')),
+      h('div', { class: 'news' }, h('div', { class: 'h2', style: 'margin-top:0' }, 'Your cookie story'),
+        row('Started with', ck0(me.startCash)), row('At the final bell', ck0(me.results?.worth ?? me.startCash)),
+        sh.given ? row('Gifted to employee-owners', '−' + ck0(sh.given), 'down') : null, sh.received ? row('Gifts from employee-owners', '+' + ck0(sh.received), 'up') : null,
+        sh.jarIn ? row('Into the Cookie Trust', '−' + ck0(sh.jarIn), 'down') : null, row('Your share of the Trust', '+' + ck0(j.share || 0), 'up'),
+        row('🍪 Taking home', ck0(sh.finalCookies ?? me.cash))),
+      h('div', { class: 'h2' }, '🏆 Awards'), ...(me.results?.awards || []).map(a => h('div', { class: 'news' }, `${a.emoji} `, h('b', {}, a.title), ' · ', a.who.join(' & '), h('div', { class: 'muted' }, a.text))));
+  }
+  // ----- gift sheet -----
+  function openGift() {
+    const st = { gid: null, n: 25 };
+    const list = h('div', { style: 'max-height:30vh;overflow-y:auto;margin:8px 0', role: 'radiogroup', 'aria-label': 'Colleague' });
+    const search = h('input', { class: 'input', placeholder: 'Search colleagues…', 'aria-label': 'Search colleagues', oninput: () => draw() });
+    const msg = h('input', { class: 'input', maxlength: 80, placeholder: 'Message (optional), e.g. Thanks for a great year!', 'aria-label': 'Message', style: 'margin-top:8px' });
+    const amt = h('div', { class: 'qty', role: 'group', 'aria-label': 'How many cookies' });
+    const send = h('button', { class: 'btn buy', style: 'width:100%;margin-top:6px', onclick: () => {
+      if (!st.gid) return toast('Pick a colleague', true);
+      const n = st.n === 'all' ? Math.floor(me.share.giftable) : st.n;
+      socket.emit('gift', { to: st.gid, amount: n, msg: msg.value }); closeSheet(); } });
+    function draw() {
+      const q = search.value.trim().toLowerCase(), can = Math.floor(me.share?.giftable || 0);
+      list.replaceChildren(...(me.share?.names || []).filter(n => n.name.toLowerCase().includes(q)).map(n => h('button', { class: 'co', style: 'grid-template-columns:1fr auto;padding:12px;margin-bottom:6px;' + (st.gid === n.gid ? 'border-color:var(--up);background:rgba(46,229,143,.12)' : ''), role: 'radio', 'aria-checked': String(st.gid === n.gid), onclick: () => { st.gid = n.gid; draw(); } },
+        h('span', { class: 'nm' }, n.name), h('span', {}, st.gid === n.gid ? '✅' : ''))));
+      amt.replaceChildren(...[10, 25, 50, 100, 'all'].filter(o => o === 'all' || o <= can).map(o => h('button', { 'aria-pressed': String(st.n === o), onclick: () => { st.n = o; draw(); } }, o === 'all' ? `ALL ${can}` : o)));
+      if (st.n !== 'all' && st.n > can) st.n = 'all';
+      send.textContent = `🎁 Send ${st.n === 'all' ? can : st.n} 🍪`;
+    }
+    sheet = { gift: true };
+    $('sheetHost').replaceChildren(h('div', { class: 'scrim', onclick: closeSheet }),
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gTitle' }, h('div', { class: 'grab' }),
+        h('h2', { id: 'gTitle' }, '🎁 Gift cookies'), h('div', { class: 'muted' }, `You can gift up to ${ck0(me.share.giftable)}`),
+        h('div', { style: 'margin-top:10px' }, search), list, amt, msg, send));
+    draw();
+  }
+
+  function renderResults(box) {
+    const r = me.results;
+    box.replaceChildren(h('div', { class: 'bigcenter' },
+      r.rank <= 3 ? h('div', { style: 'font-size:1.2rem;font-weight:900;color:var(--gold)' }, `${['🥇', '🥈', '🥉'][r.rank - 1]} You're a top trader! Get ready to share the joy 🎁`) : null,
+      h('div', { class: 'muted' }, 'Final rank'), h('div', { class: 'rk' }, `#${r.rank}`), h('div', { class: 'muted' }, `of ${me.total} traders`),
+      h('div', { style: 'font-size:1.6rem;font-weight:900;margin-top:12px' }, ck(r.worth)),
+      h('div', { class: r.profitPct >= 0 ? 'up' : 'down', style: 'font-weight:800' }, `${r.profitPct >= 0 ? '+' : ''}${r.profitPct}% · ${r.trades} trade${r.trades === 1 ? '' : 's'}`)),
+      h('div', { class: 'h2' }, '🏆 Awards'), ...r.awards.map(a => h('div', { class: 'news' }, `${a.emoji} `, h('b', {}, a.title), ' · ', a.who.join(' & '), h('div', { class: 'muted' }, a.text))));
+  }
+
+  // ------------------------------------------------------------ trade sheet
+  function openSheet(ticker) { sheet = { ticker, n: 10 }; buildSheet(); }
+  function closeSheet() { sheet = null; $('sheetHost').replaceChildren(); }
+  function maxBuy(c) { return Math.max(0, Math.min(me.maxTrade, Math.floor(me.cash / (c.price * 1.03)))); }
+  function buildSheet() {
+    const qty = h('div', { class: 'qty', id: 'qty', role: 'group', 'aria-label': 'Amount' });
+    $('sheetHost').replaceChildren(h('div', { class: 'scrim', onclick: closeSheet }),
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'shTitle' },
+        h('div', { class: 'grab' }), h('div', { class: 'hrow' }, h('span', { style: 'font-size:2.4rem', id: 'shEm' }), h('div', { style: 'flex:1;min-width:0' }, h('h2', { id: 'shTitle' }), h('div', { class: 'muted', id: 'shSlogan' })),
+          h('button', { class: 'btn ghost', style: 'min-height:40px;padding:8px 12px', onclick: closeSheet, 'aria-label': 'Close' }, '✕')),
+        h('div', { class: 'hrow', style: 'margin-top:10px' }, h('div', { style: 'font-size:2rem;font-weight:900', id: 'shPx' }), h('div', { id: 'shChg', style: 'font-weight:800' })),
+        h('canvas', { id: 'shChart', style: 'width:100%;height:90px;margin-top:6px', 'aria-hidden': 'true' }),
+        h('div', { id: 'shPos' }), qty,
+        h('div', { class: 'muted', id: 'shEst', style: 'text-align:center' }),
+        h('div', { class: 'tradebtns' }, h('button', { class: 'btn buy', id: 'shBuy', onclick: () => doTrade('buy') }), h('button', { class: 'btn sell', id: 'shSell', onclick: () => doTrade('sell') }))));
+    renderSheet();
+  }
+  function doTrade(side) {
+    const c = coByT(sheet.ticker); const owned = me.holdings.find(x => x.ticker === sheet.ticker)?.shares || 0;
+    const n = sheet.n === 'max' ? (side === 'buy' ? maxBuy(c) : owned) : sheet.n;
+    if (!n) return toast(side === 'buy' ? 'Not enough cookies 🍪' : `You don't own any ${sheet.ticker}`, true);
+    socket.emit('trade', { ticker: sheet.ticker, side, n });
+  }
+  function renderSheet() {
+    const c = coByT(sheet.ticker); if (!c) return closeSheet();
+    const pos = me.holdings.find(x => x.ticker === c.ticker), owned = pos?.shares || 0;
+    $('shEm').textContent = c.emoji; $('shTitle').textContent = `${c.name} · ${c.ticker}`; $('shSlogan').textContent = c.slogan;
+    $('shPx').textContent = ck(c.price); $('shChg').textContent = pct(c.chg); $('shChg').className = c.chg >= 0 ? 'up' : 'down';
+    spark($('shChart'), c.spark, c.chg >= 0);
+    $('shPos').replaceChildren(owned ? h('div', {}, h('div', { class: 'kv' }, h('span', {}, 'You own'), h('b', {}, `${owned} shares`)),
+      h('div', { class: 'kv' }, h('span', {}, 'Value'), h('b', {}, ck(owned * c.price))), h('div', { class: 'kv' }, h('span', {}, 'Profit / loss'),
+        h('b', { class: owned * c.price - pos.cost >= 0 ? 'up' : 'down' }, (owned * c.price - pos.cost >= 0 ? '+' : '−') + ck(Math.abs(owned * c.price - pos.cost))))) : h('div', { class: 'muted', style: 'margin-top:6px' }, `You don't own ${c.ticker} yet. Cookies in hand: ${ck(me.cash)}`));
+    const opts = [1, 5, 10, 25, 50, 100, 'max'];
+    $('qty').replaceChildren(...opts.map(o => h('button', { 'aria-pressed': String(sheet.n === o), onclick: () => { sheet.n = o; renderSheet(); } }, o === 'max' ? 'MAX' : o)));
+    const nb = sheet.n === 'max' ? maxBuy(c) : sheet.n, ns = sheet.n === 'max' ? owned : Math.min(sheet.n, owned);
+    $('shEst').textContent = `Buy ${nb} ≈ ${ck0(nb * c.price)} · sell ${ns} ≈ ${ck0(ns * c.price)}`;
+    const closed = me.phase !== 'open' || mkt?.paused || mkt?.freezeUntil > Date.now() + skew;
+    $('shBuy').textContent = `Buy ${nb || ''}`; $('shSell').textContent = `Sell ${ns || ''}`;
+    $('shBuy').disabled = closed || !nb; $('shSell').disabled = closed || !ns;
+  }
+
+  // ------------------------------------------------------------ tabs + timers
+  function setTab(t) { tab = t; for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === t)); for (const id of ['Market', 'Port', 'News']) $('tab' + id).classList.toggle('hidden', id !== t); if (me) renderNews(); }
+  for (const b of document.querySelectorAll('nav button')) b.onclick = () => setTab(b.dataset.tab);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) closeSheet(); });
+  setInterval(() => { if (me) statusPill(); }, 500);
+})();
+</script>
+</body>
+</html>

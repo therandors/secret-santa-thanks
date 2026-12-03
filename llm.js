@@ -242,3 +242,27 @@ export function clueCardText(agent, level) {
   if (!f) return { id: null, text: 'Intel: this agent’s file is empty. Suspicious…' };
   return { id: f.id, text: `🕵️ Intel: their human ${f.clue(agent.dossier[f.id])}.` };
 }
+
+// ---------- generic JSON helper (used by Market Mayhem) ----------
+export const llmEnabled = () => !!ai;
+/** Ask Gemini for JSON matching `schema`. Throws on failure, so callers can fall back. */
+export async function generateJSON(system, prompt, schema, timeout = 20000) {
+  if (!ai) throw new Error('LLM disabled');
+  const started = Date.now();
+  try {
+    const res = await enqueue(() => {
+      llmStats.calls++;
+      const config = { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema, httpOptions: { timeout } };
+      if (thinkingLevel) config.thinkingConfig = { thinkingLevel };
+      return ai.models.generateContent({ model, contents: prompt, config });
+    });
+    const data = JSON.parse(res.text);
+    llmStats.ok++;
+    llmStats.avgMs = Math.round(llmStats.avgMs * 0.9 + (Date.now() - started) * 0.1);
+    return data;
+  } catch (err) {
+    llmStats.failed++;
+    llmStats.lastError = `${new Date().toISOString().slice(11, 19)} ${err?.status ?? ''} ${String(err?.message || err).slice(0, 200)}`;
+    throw err;
+  }
+}

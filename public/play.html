@@ -700,7 +700,7 @@
       $('thName').textContent = r.partners.map(p => p.codename).join(' & ');
       $('thGuess').classList.toggle('hidden', !editable());
       content = [h('div', { class: 'chip date' }, `Interrogation · Round ${r.n}`),
-        h('div', { class: 'chip' }, '🔒 They don\'t know who you are either. Don\'t say your name — it gets blurred anyway!'),
+        h('div', { class: 'chip' }, '🤫 Tip: don\'t say your name. It gets blurred anyway!'),
         ...bubbles(r.messages, { partnerColor: r.partners[0]?.color })];
       count = r.messages.length;
       if (!footer.querySelector('#liveForm')) {

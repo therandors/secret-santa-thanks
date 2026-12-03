@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Host · Market Mayhem</title>
+<style>
+  :root { --bg:#0b1220; --card:#16213a; --line:#24314f; --ink:#eef3ff; --muted:#93a3c4; --up:#2ee58f; --down:#ff5c7a; --gold:#ffd166; --accent:#4cc9f0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background: radial-gradient(1200px 500px at 20% -10%, #1c2b52, var(--bg)); color: var(--ink); font: 15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; min-height: 100vh; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  [hidden] { display:none !important; }
+  header { padding: 14px 22px; display:flex; gap: 14px; align-items:center; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: rgba(5,10,22,.7); }
+  header h1 { margin:0; font-size: 1.3rem; }
+  header .links { margin-left:auto; display:flex; gap: 8px; flex-wrap: wrap; }
+  header a { color: var(--ink); background: var(--card); border: 1px solid var(--line); padding: 7px 12px; border-radius: 99px; text-decoration:none; font-weight: 700; font-size: .88rem; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+  .grid { display:grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 16px; }
+  h2 { font-size: 1.02rem; margin: 0 0 12px; color: var(--gold); }
+  .btn { border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; font-weight: 800; background: #1d2a48; cursor: pointer; min-height: 44px; margin: 3px 4px 3px 0; }
+  .btn.green { background: var(--up); color: #04210f; border-color: transparent; } .btn.red { background: var(--down); color: #2a0610; border-color: transparent; } .btn.gold { background: var(--gold); color: #2b1d00; border-color: transparent; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  input[type=text], input[type=password], input[type=number] { background: #0f182c; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  input[type=number] { width: 64px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .big { font-size: 1.6rem; font-weight: 900; }
+  .stats { display:grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { background: #0f182c; border-radius: 12px; padding: 10px; text-align:center; } .stat b { display:block; font-size: 1.4rem; } .stat span { font-size: .75rem; color: var(--muted); }
+  table { width:100%; border-collapse: collapse; } td, th { padding: 6px; border-bottom: 1px solid var(--line); text-align:left; font-size: .9rem; } th { color: var(--muted); font-size: .75rem; text-transform: uppercase; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .login { min-height: 100vh; display:grid; place-items:center; }
+  .login form { background: var(--card); padding: 28px; border-radius: 22px; width: 360px; text-align:center; border: 1px solid var(--line); }
+  .login input { width: 100%; margin: 14px 0; }
+  .ev { display:flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  #toast { position:fixed; bottom: 20px; left:50%; transform: translateX(-50%); background: #2b3a5c; padding: 11px 16px; border-radius: 12px; font-weight: 700; display:none; z-index: 9; }
+  #toast.err { background: var(--down); color: #2a0610; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display:grid; place-items:center; padding: 20px; z-index: 10; }
+  .modal .box { background: var(--card); border-radius: 20px; padding: 22px; width: min(860px, 100%); max-height: 88vh; overflow:auto; }
+  .pill { display:inline-block; padding: 3px 10px; border-radius: 99px; font-weight: 800; font-size: .8rem; background: #0f182c; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="login" id="login">
+  <form id="loginForm"><div style="font-size:2.6rem">📈</div><h2 style="color:var(--ink);font-size:1.3rem">Market Mayhem · Host</h2>
+    <p class="muted">Same host key as Day 1.</p><input type="password" id="key" placeholder="Host key" aria-label="Host key"><button class="btn gold" style="width:100%">Enter the trading floor</button></form>
+</div>
+
+<div id="panel" hidden>
+  <header>
+    <h1>📈 Market Mayhem · Host</h1>
+    <div class="links"><a href="/market/screen" target="_blank">📺 Big screen</a><a href="/market" target="_blank">📱 Phone view</a><a href="/host">🎅 Day 1 host</a></div>
+  </header>
+  <div class="wrap">
+    <!-- no game -->
+    <section class="card" id="noGame" hidden>
+      <h2>🔔 Start a new trading day</h2>
+      <p class="muted" style="margin-top:-6px">Gemini invents the companies (about 5 seconds). Players join at <b id="joinUrl"></b>.</p>
+      <form id="startForm" style="display:flex;gap:10px;flex-wrap:wrap"><input type="text" id="gname" style="flex:1;min-width:240px" maxlength="60" aria-label="Game name"><button class="btn green">▶ Start game</button></form>
+      <div id="past" style="margin-top:18px"></div>
+    </section>
+
+    <!-- game -->
+    <div id="game" hidden>
+      <section class="card">
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+          <div><div class="muted">Game</div><div class="big" id="gName"></div></div>
+          <span class="pill" id="gPhase"></span>
+          <div style="margin-left:auto" class="stats" id="stats"></div>
+        </div>
+      </section>
+      <div class="grid">
+        <div>
+          <section class="card" id="lobbyCtl">
+            <h2>1 · Lobby</h2>
+            <p class="muted" style="margin-top:-6px">Put <b>/market/screen</b> on the projector. When everyone has joined, open the market. Round lengths in minutes:</p>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <label>Round 1 <input type="number" id="r1" value="9" min="2" max="20"></label>
+              <label>Round 2 <input type="number" id="r2" value="9" min="2" max="20"></label>
+              <label>Round 3 <input type="number" id="r3" value="8" min="2" max="20"></label>
+              <button class="btn green" id="openBtn">🔔 Open the market</button>
+            </div>
+            <p class="muted">Timeline: round 1 calm news · round 2 an IPO + insider tips · round 3 crash, dividends, a freeze and huge news · final bell. Runs by itself.</p>
+          </section>
+          <section class="card" id="liveCtl">
+            <h2>2 · Live controls</h2>
+            <button class="btn gold" id="pauseBtn">⏸ Pause</button>
+            <button class="btn" id="nextBtn">⏭ Next event now</button>
+            <button class="btn" id="newsBtn">📰 Breaking news now</button>
+            <button class="btn red" id="bellBtn">🔔 Final bell now</button>
+            <div id="next" style="margin-top:12px"></div>
+          </section>
+          <section class="card">
+            <h2>3 · Finish: celebrate, then share</h2>
+            <ol class="muted" style="padding-left:1.2em;margin-top:-4px">
+              <li><b>🏆 Show results</b>: podium for the top traders.</li>
+              <li><b>🎁 Share the Joy</b>: anyone above 1,000 🍪 gifts cookies to fellow employee-owners from their phone.</li>
+              <li><b>🫙 ESOP Cookie Trust</b>: what's left above 1,000 is split equally among everyone (pours automatically when the timer ends).</li>
+            </ol>
+            <button class="btn gold" id="resBtn">🏆 Show results</button>
+            <button class="btn green" id="shareBtn">🎁 Start Share the Joy</button> <input type="number" id="shareMin" value="2" min="0.5" max="10" step="0.5" aria-label="Share minutes"> min
+            <button class="btn gold" id="jarBtn">🫙 Pour the Cookie Trust now</button>
+            <div class="muted" id="shareInfo" style="margin:8px 0"></div>
+            <button class="btn red" id="endBtn">⏹ End game &amp; save</button>
+            <p class="muted">Ending saves everything and sends phones back to the start. Do it after the Cookie Trust!</p>
+          </section>
+          <section class="card">
+            <h2>🧪 Rehearsal</h2>
+            <button class="btn" data-bots="10">+10 bots</button><button class="btn" data-bots="40">+40 bots</button>
+            <span class="muted">Bots trade, follow news and act on tips.</span>
+          </section>
+        </div>
+        <div>
+          <section class="card"><h2>📊 Companies</h2><table><tbody id="cos"></tbody></table></section>
+          <section class="card"><h2>🏆 Traders <span class="muted" id="pCount"></span></h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>#</th><th>Name</th><th>Worth</th><th>Trades</th></tr></thead><tbody id="ps"></tbody></table></div></section>
+          <section class="card"><h2>🤖 Gemini</h2><div id="llm" class="muted"></div></section>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal" id="modal" hidden><div class="box"><button class="btn" id="mClose" style="float:right">✕ Close</button><div id="mBody"></div></div></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const usd = x => Number(x).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' 🍪';
+  const socket = io('/market');
+  const toast = (t, err) => { const el = $('toast'); el.textContent = t; el.className = err ? 'err' : ''; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 3200); };
+  socket.on('mk:toast', m => toast(m.text, m.error));
+  const auth = () => socket.emit('host:auth', { key: sessionStorage.getItem('sa_host') || '' });
+  socket.on('connect', () => { if (sessionStorage.getItem('sa_host')) auth(); });
+  $('loginForm').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('sa_host', $('key').value); auth(); };
+  socket.on('mk:hostok', () => { $('login').hidden = true; $('login').style.display = 'none'; $('panel').hidden = false; });
+  socket.on('mk:reset', () => location.reload());
+  const cmd = (c, args = {}) => socket.emit('host:cmd', { cmd: c, args });
+
+  $('gname').value = `Market Mayhem ${new Date().getFullYear()}`;
+  $('startForm').onsubmit = e => { e.preventDefault(); cmd('start', { name: $('gname').value }); };
+  $('openBtn').onclick = () => cmd('open', { r1: $('r1').value, r2: $('r2').value, r3: $('r3').value });
+  $('pauseBtn').onclick = () => cmd('pause');
+  $('nextBtn').onclick = () => cmd('next');
+  $('newsBtn').onclick = () => cmd('news');
+  $('bellBtn').onclick = () => { if (confirm('Ring the final bell now? Trading stops and results are calculated.')) cmd('bell'); };
+  $('resBtn').onclick = () => cmd('results');
+  $('shareBtn').onclick = () => cmd('share', { minutes: $('shareMin').value });
+  $('jarBtn').onclick = () => { if (confirm('Pour the ESOP Cookie Trust now? Gifting closes and leftover winnings are split equally.')) cmd('jar'); };
+  $('endBtn').onclick = () => { const c = prompt('End this game and save the results? Phones go back to the start.\nType END to confirm.'); if (c && c.trim().toUpperCase() === 'END') cmd('end'); };
+  document.querySelectorAll('[data-bots]').forEach(b => b.onclick = () => cmd('bots', { n: b.dataset.bots }));
+  $('mClose').onclick = () => $('modal').hidden = true;
+
+  socket.on('mk:past', d => {
+    const r = d.results;
+    $('mBody').innerHTML = `<h2 style="color:var(--ink)">🏆 ${esc(d.meta?.name)}</h2><p class="muted">${new Date(d.meta?.startedAt).toLocaleString()} · ${d.meta?.players} players · ${d.meta?.trades} trades</p>
+      <div>${r.awards.map(a => `<div class="ev"><span>${esc(a.emoji)} <b>${esc(a.title)}</b> · ${a.who.map(esc).join(' & ')}</span><span class="muted">${esc(a.text)}</span></div>`).join('')}</div>
+      <table style="margin-top:12px"><thead><tr><th>#</th><th>Trader</th><th>Worth</th><th>Profit</th><th>Trades</th></tr></thead><tbody>${r.leaderboard.map(x => `<tr><td>${x.rank}</td><td>${esc(x.name)}</td><td>${usd(x.worth)}</td><td class="${x.profitPct >= 0 ? 'up' : 'down'}">${x.profitPct >= 0 ? '+' : ''}${x.profitPct}%</td><td>${x.trades}</td></tr>`).join('')}</tbody></table>`;
+    $('modal').hidden = false;
+  });
+
+  socket.on('mk:host', s => {
+    const g = s.game;
+    $('noGame').hidden = !!g; $('game').hidden = !g;
+    $('joinUrl').textContent = (s.publicUrl || location.origin).replace(/\/+$/, '') + '/market';
+    if (!g) {
+      $('past').innerHTML = s.past.length ? `<h2>📚 Past games</h2><table><thead><tr><th>Game</th><th>When</th><th>Players</th><th>Winner</th><th></th></tr></thead><tbody>${s.past.map(p => `<tr><td>${esc(p.name)}</td><td>${new Date(p.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td>${p.players ?? '–'}${p.bots ? ` +${p.bots} bots` : ''}</td><td>${esc(p.winner || (p.endedAt ? '—' : 'unfinished'))}</td><td style="white-space:nowrap">${p.endedAt ? `<button class="btn" data-view="${esc(p.id)}">📊 Results</button>${s.replaying === p.id ? `<button class="btn red" data-stop="1">⏹ Stop big screen</button>` : `<button class="btn" data-replay="${esc(p.id)}">📺 Big screen</button>`}` : ''}</td></tr>`).join('')}</tbody></table>` : '';
+      $('past').querySelectorAll('[data-view]').forEach(b => b.onclick = () => cmd('past', { id: b.dataset.view }));
+      $('past').querySelectorAll('[data-replay]').forEach(b => b.onclick = () => cmd('replay', { id: b.dataset.replay }));
+      $('past').querySelectorAll('[data-stop]').forEach(b => b.onclick = () => cmd('replay', { id: null }));
+      return;
+    }
+    $('gName').textContent = g.name;
+    $('gPhase').textContent = { lobby: '⏳ Lobby', open: g.paused ? '⏸ Paused' : `● Live · Round ${g.round}`, closed: '🔔 Closed', results: '🏆 Results', sharing: '🎁 Sharing', jar: '🫙 Trust poured' }[g.phase];
+    $('stats').innerHTML = `<div class="stat"><b>${g.players.length}</b><span>traders</span></div><div class="stat"><b>${g.players.filter(p => p.online).length}</b><span>online</span></div><div class="stat"><b>${g.stats.trades}</b><span>trades</span></div><div class="stat"><b>${Math.round(g.stats.volume).toLocaleString()} 🍪</b><span>volume</span></div>`;
+    $('lobbyCtl').hidden = g.phase !== 'lobby';
+    $('liveCtl').hidden = g.phase !== 'open';
+    $('pauseBtn').textContent = g.paused ? '▶ Resume' : '⏸ Pause';
+    $('resBtn').disabled = !['open', 'closed'].includes(g.phase);
+    $('shareBtn').disabled = !['closed', 'results'].includes(g.phase);
+    $('jarBtn').disabled = g.phase !== 'sharing';
+    $('shareInfo').textContent = g.phase === 'sharing' ? `🎁 Sharing live · ${g.gifted.toLocaleString()} 🍪 gifted so far · the Cookie Trust pours in ${Math.max(0, Math.round((g.sharingEndsAt - s.now) / 1000))} s`
+      : g.jar ? `🫙 Cookie Trust poured: ${Math.round(g.jar.total).toLocaleString()} 🍪 → everyone got +${g.jar.share} 🍪 (${g.gifted.toLocaleString()} 🍪 gifted personally)` : '';
+    $('next').innerHTML = g.next.length ? '<div class="muted" style="margin-bottom:4px">Coming up</div>' + g.next.map(e => `<div class="ev"><span>${esc(e.label)}</span><b>${Math.floor(e.in / 60)}:${String(e.in % 60).padStart(2, '0')}</b></div>`).join('') : '';
+    $('cos').innerHTML = g.companies.map(c => `<tr><td style="font-size:1.4rem">${esc(c.emoji)}</td><td><b>${esc(c.name)}</b><div class="muted">${esc(c.ticker)}</div></td><td><b>${usd(c.price)}</b></td><td class="${c.chg >= 0 ? 'up' : 'down'}">${c.chg >= 0 ? '+' : ''}${c.chg}%</td></tr>`).join('');
+    $('pCount').textContent = `· ${g.players.length}`;
+    $('ps').innerHTML = g.players.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}${p.bot ? ' 🤖' : ''} ${p.online ? '🟢' : '⚪'}</td><td class="${p.worth >= 1000 ? 'up' : 'down'}">${usd(p.worth)}</td><td>${p.trades}</td></tr>`).join('');
+    const l = s.llm;
+    $('llm').textContent = `${l.enabled ? '✅ ' + l.model : '⚠️ Offline: built-in companies and headlines'} · calls ${l.calls} · ok ${l.ok} · failed ${l.failed}${l.lastError ? ' · last error: ' + l.lastError : ''}`;
+  });
+})();
+</script>
+</body>
+</html>
