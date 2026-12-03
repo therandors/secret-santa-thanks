@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secret Santa Thanks</title>
+<link rel="stylesheet" href="/screen.css">
+</head>
+<body data-phase="connecting">
+<canvas id="world"></canvas>
+<div id="ui">
+  <header id="hud">
+    <div class="brand">
+      <span class="b-badge">★</span>
+      <span class="b-text"><span class="b1">SECRET SANTA</span><span class="b2">Thanks</span></span>
+    </div>
+    <div class="mid">
+      <div id="phaseName">Village Life</div>
+      <div class="clue"><span class="pips"><i id="pip1"></i><i id="pip2"></i><i id="pip3"></i></span>CLUE LEVEL <b id="clueLvl">1</b> <span class="dash">—</span> <span id="clueDesc">Vague whispers…</span></div>
+    </div>
+    <div class="right">
+      <div id="timer" class="timer hidden"><span id="timerLbl">ROUND</span><b id="timerVal">0:00</b></div>
+      <div class="chip"><b id="nAgents">0</b><span>agents</span></div>
+      <div class="chip"><b id="nConvos">0</b><span>chats</span></div>
+    </div>
+  </header>
+
+  <section id="lobby">
+    <div class="lb-title">
+      <div class="lb-kicker"><span class="stamp">TOP SECRET</span> <span id="lbSession">Christmas Party</span></div>
+      <h1><span class="t1">SECRET SANTA</span><span class="t2">Thanks</span></h1>
+      <p class="lb-tag">Who’s your secret thanker? Send a thank-you, stay secret, and unmask the elves before they unmask you.</p>
+      <div id="lbCountWrap" class="lb-count"><b id="lbCount">0</b><span id="lbLabel">elves joined</span></div>
+      <div id="lbJoined" class="lb-joined"></div>
+      <div id="lbWaiting" class="lb-waiting">🎅 Standing by: the host will open the North Pole in a moment…</div>
+    </div>
+    <div class="lb-qr">
+      <div class="qr-frame"><img id="qrBig" alt="Join QR code"></div>
+      <div class="qr-cta">Scan to join the fun</div>
+      <div id="urlBig" class="qr-url"></div>
+    </div>
+  </section>
+
+  <aside id="joinCard">
+    <img id="qrSmall" alt="Join QR code">
+    <div class="jc-text"><b>Late? Join now</b><span id="urlSmall"></span></div>
+  </aside>
+
+  <section id="reveal">
+    <div class="rv-kicker">THE UNMASKING · <span id="rvCount"></span></div>
+    <div id="rvIntro"><div class="ri-1">The Unmasking begins…</div><div class="ri-2">Every agent will be revealed. Did you crack their cover?</div></div>
+    <div id="rvCode"></div>
+    <div id="rvName"></div>
+    <div id="rvStat"></div>
+  </section>
+
+  <section id="results">
+    <div id="podLabels"></div>
+    <ol id="board"></ol>
+    <div id="awards"></div>
+  </section>
+
+  <div id="banners"></div>
+  <div id="loading"><div class="ld-badge">★</div><div>Connecting to North Pole HQ…</div></div>
+  <div id="conn">⚠ Reconnecting to HQ…</div>
+  <div id="fps"></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/elf.js"></script>
+<script src="/screen.js"></script>
+</body>
+</html>

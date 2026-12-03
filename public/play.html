@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d3b2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Secret Santa Thanks</title>
+<style>
+  :root {
+    --hdr: #0d3b2c; --hdr2: #145a41; --hdr-ink: #fff;
+    --accent: #1fa463; --accent-ink: #fff; --red: #d62839; --gold: #f4c542;
+    --bg: #ffffff; --bg2: #f3f5f4; --ink: #111b21; --muted: #5d6c74; --line: #e4e9e7;
+    --chat-bg: #efe6d8; --me: #d7f7c8; --them: #ffffff; --sys: #fff3c4; --sys-ink: #5c4a00;
+    --wall: rgba(120, 90, 50, .10);
+    --shadow: 0 1px 1.5px rgba(0,0,0,.14);
+    --radius: 10px;
+    --safe-b: env(safe-area-inset-bottom);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --hdr: #102a22; --hdr2: #17392d; --bg: #0f1a17; --bg2: #16241f; --ink: #e9edef; --muted: #9aaab0; --line: #22332d;
+      --chat-bg: #0b1512; --me: #12593f; --them: #1f2c28; --sys: #2d2a14; --sys-ink: #f4d878; --wall: rgba(255,255,255,.05);
+      --shadow: 0 1px 1.5px rgba(0,0,0,.5);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg2); color: var(--ink);
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .hidden { display: none !important; }
+
+  /* app shell: phone-width column, centered on desktop */
+  #app { max-width: 560px; height: 100dvh; margin: 0 auto; background: var(--bg); position: relative; overflow: hidden;
+    display: flex; flex-direction: column; box-shadow: 0 0 40px rgba(0,0,0,.15); }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+
+  /* ---------- header ---------- */
+  .hdr { background: linear-gradient(180deg, var(--hdr2), var(--hdr)); color: var(--hdr-ink); padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    display: flex; align-items: center; gap: 10px; min-height: 60px; position: relative; flex: none; }
+  .hdr::after { /* string of christmas lights */
+    content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 8px; pointer-events: none; z-index: 2;
+    background: radial-gradient(circle at 6px 3px, #ff4d5e 2.6px, transparent 3.2px) 0 0/48px 8px,
+                radial-gradient(circle at 18px 4px, #ffd24d 2.6px, transparent 3.2px) 0 0/48px 8px,
+                radial-gradient(circle at 30px 3px, #4dd6ff 2.6px, transparent 3.2px) 0 0/48px 8px,
+                radial-gradient(circle at 42px 4px, #6dff8a 2.6px, transparent 3.2px) 0 0/48px 8px;
+    animation: twinkle 2.4s steps(2) infinite; }
+  @keyframes twinkle { 50% { filter: brightness(1.6) saturate(1.3); opacity: .75; } }
+  .hdr h1 { font-size: 1.2rem; margin: 0; font-weight: 700; letter-spacing: .01em; }
+  .hdr .sub { font-size: .82rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hdr .grow { flex: 1; min-width: 0; }
+  .icon-btn { background: none; border: 0; color: inherit; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 1.35rem; flex: none; }
+  .icon-btn:active { background: rgba(255,255,255,.15); }
+  .phase-pill { font-size: .75rem; font-weight: 700; background: rgba(255,255,255,.16); padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+  .timer { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--gold); font-size: 1rem; }
+
+  /* ---------- lists ---------- */
+  .scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .search { margin: 10px 12px 4px; display: flex; align-items: center; gap: 8px; background: var(--bg2); border-radius: 22px; padding: 0 14px; }
+  .search input { flex: 1; border: 0; background: none; padding: 11px 0; outline: none; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; width: 100%; background: none; border: 0; text-align: left; min-height: 72px; }
+  .row:active, .row:hover { background: var(--bg2); }
+  .row .body { flex: 1; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: -10px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+  .row .top, .row .bottom { display: flex; align-items: center; gap: 8px; }
+  .row .name { font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .time { font-size: .78rem; color: var(--muted); flex: none; }
+  .row .time.new { color: var(--accent); font-weight: 700; }
+  .row .preview { color: var(--muted); font-size: .92rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { background: var(--accent); color: #fff; min-width: 22px; height: 22px; border-radius: 11px; font-size: .75rem; font-weight: 800; display: inline-grid; place-items: center; padding: 0 6px; flex: none; }
+  .badge.red { background: var(--red); }
+  .tag { font-size: .74rem; padding: 2px 8px; border-radius: 99px; background: var(--bg2); color: var(--muted); white-space: nowrap; flex: none; border: 1px solid var(--line); }
+  .tag.guessed { background: #e7f7ee; color: #146c43; border-color: #bfe8d0; }
+  .tag.locked { background: #fff3c4; color: #6b5200; border-color: #f0dc8c; }
+  @media (prefers-color-scheme: dark) { .tag.guessed { background: #123a2a; color: #7de2ad; border-color: #1d5a40; } .tag.locked { background: #3a3110; color: #f4d878; border-color: #5a4c14; } }
+  .section-title { font-size: .8rem; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; padding: 14px 16px 6px; }
+  .avatar { width: 50px; height: 50px; border-radius: 50%; flex: none; object-fit: cover; background: #ccc; display: grid; place-items: center; font-size: 1.5rem; }
+  .avatar.sm { width: 40px; height: 40px; font-size: 1.2rem; }
+  .avatar.hq { background: linear-gradient(135deg, #d62839, #8f1626); }
+  .avatar.live { background: linear-gradient(135deg, #1fa463, #0d3b2c); }
+  .empty { text-align: center; color: var(--muted); padding: 40px 24px; }
+  .empty .big { font-size: 3rem; }
+
+  /* phase banner */
+  .banner { margin: 10px 12px 2px; border-radius: 14px; padding: 12px 14px; display: flex; gap: 12px; align-items: center;
+    background: linear-gradient(135deg, #b81d2f, #7d1020); color: #fff; box-shadow: 0 4px 14px rgba(160,20,40,.25); }
+  .banner.green { background: linear-gradient(135deg, #1b7a4f, #0d3b2c); box-shadow: 0 4px 14px rgba(13,59,44,.3); }
+  .banner.gold { background: linear-gradient(135deg, #f4c542, #e09b12); color: #3a2600; }
+  .banner .emoji { font-size: 1.8rem; }
+  .banner b { display: block; }
+  .banner small { opacity: .9; font-size: .85rem; }
+  .banner button { margin-left: auto; }
+
+  /* bottom nav */
+  nav.tabs { flex: none; display: flex; border-top: 1px solid var(--line); background: var(--bg); padding-bottom: var(--safe-b); }
+  nav.tabs button { flex: 1; background: none; border: 0; padding: 8px 0 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: .78rem; font-weight: 600; position: relative; min-height: 58px; }
+  nav.tabs button .ico { font-size: 1.35rem; padding: 2px 18px; border-radius: 16px; }
+  nav.tabs button[aria-selected="true"] { color: var(--ink); }
+  nav.tabs button[aria-selected="true"] .ico { background: #d7f7c8; }
+  @media (prefers-color-scheme: dark) { nav.tabs button[aria-selected="true"] .ico { background: #12593f; } }
+  nav.tabs .badge { position: absolute; top: 4px; left: calc(50% + 10px); }
+
+  /* ---------- chat thread ---------- */
+  .chat-bg { background-color: var(--chat-bg);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='.09' stroke-width='2' stroke-linecap='round'%3E%3Cg transform='translate(30 30)'%3E%3Cpath d='M0-14V14M-12-7 12 7M-12 7 12-7M0-14l-4-4M0-14l4-4M0 14l-4 4M0 14l4 4'/%3E%3C/g%3E%3Cg transform='translate(115 95)'%3E%3Cpath d='M0-10V10M-9-5 9 5M-9 5 9-5'/%3E%3C/g%3E%3Cpath d='M100 20l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z'/%3E%3Cpath d='M40 120c0-10 12-10 12 0v20M52 120' /%3E%3Ccircle cx='75' cy='65' r='3'/%3E%3Ccircle cx='140' cy='145' r='2'/%3E%3Ccircle cx='12' cy='85' r='2'/%3E%3C/g%3E%3C/svg%3E"); }
+  @media (prefers-color-scheme: dark) { .chat-bg { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.06' stroke-width='2' stroke-linecap='round'%3E%3Cg transform='translate(30 30)'%3E%3Cpath d='M0-14V14M-12-7 12 7M-12 7 12-7M0-14l-4-4M0-14l4-4M0 14l-4 4M0 14l4 4'/%3E%3C/g%3E%3Cg transform='translate(115 95)'%3E%3Cpath d='M0-10V10M-9-5 9 5M-9 5 9-5'/%3E%3C/g%3E%3Cpath d='M100 20l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z'/%3E%3Ccircle cx='75' cy='65' r='3'/%3E%3C/g%3E%3C/svg%3E"); } }
+  .msgs { flex: 1; overflow-y: auto; padding: 10px 10px 16px; display: flex; flex-direction: column; gap: 3px; overscroll-behavior: contain; }
+  .chip { align-self: center; background: var(--sys); color: var(--sys-ink); font-size: .8rem; padding: 5px 12px; border-radius: 8px; margin: 10px 0 6px; box-shadow: var(--shadow); text-align: center; max-width: 90%; }
+  .chip.date { background: var(--bg); color: var(--muted); }
+  .msg { max-width: 82%; padding: 6px 9px 7px; border-radius: var(--radius); box-shadow: var(--shadow); position: relative; word-wrap: break-word; white-space: pre-wrap; animation: pop .18s ease-out; }
+  @keyframes pop { from { transform: scale(.96); opacity: 0; } }
+  .msg.them { align-self: flex-start; background: var(--them); border-top-left-radius: 0; }
+  .msg.me { align-self: flex-end; background: var(--me); border-top-right-radius: 0; }
+  .msg.them.first::before, .msg.me.first::before { content: ""; position: absolute; top: 0; width: 10px; height: 13px; }
+  .msg.them.first::before { left: -8px; background: var(--them); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .msg.me.first::before { right: -8px; background: var(--me); clip-path: polygon(0 0, 100% 0, 0 100%); }
+  .msg:not(.first).them { border-top-left-radius: var(--radius); } .msg:not(.first).me { border-top-right-radius: var(--radius); }
+  .msg.first { margin-top: 6px; }
+  .msg .who { font-size: .8rem; font-weight: 700; display: block; margin-bottom: 1px; }
+  .msg .meta { float: right; font-size: .68rem; color: var(--muted); margin: 8px 0 -4px 10px; }
+  .msg.clue { background: #fff3c4; color: #4d3b00; align-self: center; border-radius: 12px; max-width: 92%; }
+  @media (prefers-color-scheme: dark) { .msg.clue { background: #3a3110; color: #f4d878; } }
+  .msg.thanks { align-self: center; max-width: 92%; background: linear-gradient(135deg, #ffe3ec, #ffb3c7); color: #5a0f24; border-radius: 16px;
+    box-shadow: 0 0 0 2px #ff8fab, 0 6px 18px rgba(255,105,150,.35); animation: pop .4s cubic-bezier(.3,1.6,.5,1); }
+  .msg.thanks q { display: block; font-size: 1.05rem; font-weight: 700; margin: 6px 0; quotes: "“" "”"; }
+  .note-sent { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  .msg.gold { align-self: center; max-width: 92%; background: linear-gradient(135deg, #fff1b8, #f4c542); color: #3a2600; border-radius: 14px; font-weight: 600;
+    box-shadow: 0 0 0 2px #f4c542, 0 6px 18px rgba(244,197,66,.45); animation: pop .4s cubic-bezier(.3,1.6,.5,1); }
+  .typing { align-self: flex-start; background: var(--them); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); display: flex; gap: 4px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+  /* composer */
+  .composer { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 8px 8px calc(8px + var(--safe-b)); background: transparent; }
+  .composer .field { flex: 1; display: flex; align-items: center; background: var(--bg); border-radius: 24px; box-shadow: var(--shadow); padding: 0 6px 0 4px; min-height: 48px; }
+  .composer input { flex: 1; border: 0; background: none; outline: none; padding: 12px 6px; min-width: 0; }
+  .send { width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 1.25rem; display: grid; place-items: center; flex: none; box-shadow: var(--shadow); }
+  .send:disabled { opacity: .5; }
+  .quick { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 10px 6px; }
+  .quick button { border: 1px solid var(--line); background: var(--bg); border-radius: 18px; padding: 8px 14px; font-size: .9rem; font-weight: 600; box-shadow: var(--shadow); min-height: 40px; }
+  .guessbar { flex: none; padding: 10px 12px calc(10px + var(--safe-b)); background: var(--bg); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+
+  /* buttons */
+  .btn { border: 0; border-radius: 24px; padding: 12px 20px; font-weight: 700; background: var(--accent); color: #fff; min-height: 48px; }
+  .btn.red { background: var(--red); } .btn.gold { background: var(--gold); color: #3a2600; } .btn.ghost { background: var(--bg2); color: var(--ink); }
+  .btn.block { width: 100%; }
+  .btn:disabled { opacity: .45; }
+
+  /* ---------- bottom sheet ---------- */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); z-index: 30; animation: fade .2s; }
+  @keyframes fade { from { opacity: 0; } }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 31; background: var(--bg); border-radius: 20px 20px 0 0; max-height: 86%; display: flex; flex-direction: column;
+    padding-bottom: var(--safe-b); animation: up .25s cubic-bezier(.2,.9,.3,1.1); box-shadow: 0 -10px 40px rgba(0,0,0,.25); }
+  @keyframes up { from { transform: translateY(100%); } }
+  .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 4px; }
+  .sheet h2 { font-size: 1.15rem; margin: 6px 16px 2px; }
+  .sheet .hint { color: var(--muted); font-size: .88rem; margin: 0 16px 6px; }
+  .opt { display: flex; align-items: center; gap: 12px; padding: 12px 16px; width: 100%; border: 0; background: none; text-align: left; min-height: 52px; border-bottom: 1px solid var(--line); }
+  .opt .radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); flex: none; display: grid; place-items: center; }
+  .opt[aria-checked="true"] .radio { border-color: var(--accent); }
+  .opt[aria-checked="true"] .radio::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+  .opt .note { margin-left: auto; font-size: .78rem; color: var(--muted); }
+  .sheet .actions { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .sheet .actions .btn { flex: 1; }
+
+  /* ---------- me tab ---------- */
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .muted { color: var(--muted); font-size: .92rem; }
+  .profile { text-align: center; padding: 22px 16px 8px; background: linear-gradient(180deg, var(--hdr), transparent 85%); color: #fff; }
+  .profile canvas { width: 168px; height: 168px; border-radius: 50%; box-shadow: 0 0 0 5px rgba(255,255,255,.9), 0 10px 30px rgba(0,0,0,.35); background: #0b1430; }
+  .profile h2 { margin: 12px 0 0; font-size: 1.5rem; color: var(--ink); }
+  .secret { display: inline-block; margin-top: 6px; background: var(--bg2); color: var(--muted); border-radius: 99px; padding: 4px 12px; font-size: .85rem; }
+  .stats { display: flex; justify-content: space-around; text-align: center; }
+  .stats b { display: block; font-size: 1.5rem; }
+  .rank { font-size: 3.4rem; font-weight: 900; color: var(--red); line-height: 1; }
+  ol.rules { padding-left: 1.2em; margin: 6px 0 0; } ol.rules li { margin: 6px 0; }
+  .input { width: 100%; border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 12px; outline: none; min-height: 48px; }
+  .input:focus { border-color: var(--accent); }
+  .ok { color: #1b8a52; font-weight: 800; } .bad { color: var(--red); font-weight: 800; }
+
+  /* ---------- welcome ---------- */
+  .welcome { justify-content: flex-start; overflow-y: auto; background: radial-gradient(120% 70% at 50% 0%, #1d6b4c 0%, #0d3b2c 55%, #08261c 100%); color: #fff; }
+  .welcome .hero { text-align: center; padding: calc(40px + env(safe-area-inset-top)) 24px 12px; }
+  .welcome .logo { width: 110px; height: 110px; border-radius: 28px; margin: 0 auto 16px; display: grid; place-items: center; font-size: 3.6rem;
+    background: linear-gradient(135deg, #e23b4e, #9c1426); box-shadow: 0 12px 40px rgba(0,0,0,.4), inset 0 -6px 0 rgba(0,0,0,.15); position: relative; }
+  .welcome .logo::after { content: "💌"; position: absolute; right: -14px; bottom: -10px; font-size: 2.2rem; }
+  .welcome h1 { margin: 0; font-size: 1.9rem; }
+  .welcome p { opacity: .88; margin: 10px auto 0; max-width: 34ch; }
+  .welcome .panel { background: var(--bg); color: var(--ink); border-radius: 24px 24px 0 0; margin-top: auto; padding: 22px 20px calc(22px + var(--safe-b)); }
+  .welcome label { font-weight: 700; display: block; margin-bottom: 6px; }
+  .roster { max-height: 38vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; }
+  .snow { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .snow i { position: absolute; top: -10px; color: #fff; opacity: .8; animation: snowfall linear infinite; font-style: normal; }
+  @keyframes snowfall { to { transform: translateY(105vh) rotate(360deg); } }
+
+  /* toast */
+  #toast { position: absolute; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%); z-index: 50; background: #323739; color: #fff; padding: 12px 18px; border-radius: 10px;
+    font-size: .92rem; box-shadow: 0 6px 20px rgba(0,0,0,.3); max-width: 90%; text-align: center; }
+  #toast.err { background: var(--red); }
+
+  .slide-in { animation: slidein .22s cubic-bezier(.2,.8,.3,1); }
+  @keyframes slidein { from { transform: translateX(30%); opacity: .4; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .snow { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===================== WELCOME / JOIN ===================== -->
+  <section id="sWelcome" class="screen welcome hidden" aria-labelledby="wTitle">
+    <div class="snow" id="snow" aria-hidden="true"></div>
+    <div class="hero">
+      <div class="logo" aria-hidden="true">🎅</div>
+      <h1 id="wTitle">Secret Santa Thanks</h1>
+      <p><b>Who's your secret thanker?</b><br>Get an anonymous elf, send secret thank-yous to coworkers, collect clues, and unmask everyone before they unmask you.</p>
+      <p id="sessName" class="hidden" style="display:inline-block;margin-top:14px;background:rgba(255,255,255,.14);padding:6px 14px;border-radius:99px;font-weight:700"></p>
+    </div>
+    <div class="panel">
+      <div id="joinOpen">
+        <label for="joinName" id="joinLabel">What's your real name?</label>
+        <input id="joinName" class="input" autocomplete="name" maxlength="40" placeholder="First and last name">
+        <div id="rosterBox" class="roster hidden" role="radiogroup" aria-labelledby="joinLabel"></div>
+        <p class="muted" style="margin:10px 0 14px">🔒 Only used for guessing. Nobody sees which agent is yours.</p>
+        <button id="joinBtn" class="btn red block">Get my secret elf 🎅</button>
+      </div>
+      <div id="joinClosed" class="hidden" style="text-align:center" role="status">
+        <div style="font-size:2.4rem" aria-hidden="true" id="jcEmoji">⏳</div>
+        <b id="jcTitle" style="font-size:1.15rem"></b>
+        <p class="muted" id="jcText" style="margin:6px 0 0"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== ONBOARDING (dossier as a chat) ===================== -->
+  <section id="sOnboard" class="screen hidden" aria-label="Create your dossier">
+    <header class="hdr">
+      <div class="avatar sm hq" aria-hidden="true">🎅</div>
+      <div class="grow"><h1>Santa HQ</h1><div class="sub" id="obSub">Recruiting officer · online</div></div>
+      <span class="phase-pill" id="obProgress"></span>
+    </header>
+    <div class="msgs chat-bg" id="obMsgs" role="log" aria-live="polite"></div>
+    <div class="quick" id="obQuick"></div>
+    <form class="composer" id="obForm">
+      <div class="field"><label for="obIn" class="sr">Your answer</label><input id="obIn" maxlength="140" autocomplete="off" placeholder="Type your answer"></div>
+      <button class="send" aria-label="Send answer">➤</button>
+    </form>
+  </section>
+
+  <!-- ===================== MAIN ===================== -->
+  <section id="sMain" class="screen hidden">
+    <header class="hdr">
+      <div class="grow"><h1 id="mainTitle">Chats</h1><div class="sub" id="mainSub"></div></div>
+      <span class="timer" id="mainTimer" aria-live="off"></span>
+      <span class="phase-pill" id="mainPhase"></span>
+    </header>
+
+    <!-- chats tab -->
+    <div id="tabChats" class="scroll" role="tabpanel" aria-labelledby="navChats">
+      <div class="search"><span aria-hidden="true">🔍</span><label for="chatSearch" class="sr">Search chats</label><input id="chatSearch" placeholder="Search agents"></div>
+      <div id="bannerBox"></div>
+      <div id="chatList" role="list"></div>
+    </div>
+
+    <!-- suspects tab -->
+    <div id="tabSuspects" class="scroll hidden" role="tabpanel" aria-labelledby="navSuspects">
+      <div id="suspectHint"></div>
+      <div id="suspectList" role="list"></div>
+    </div>
+
+    <!-- me tab -->
+    <div id="tabMe" class="scroll hidden" role="tabpanel" aria-labelledby="navMe">
+      <div class="profile">
+        <canvas id="meCanvas" width="168" height="168" aria-hidden="true"></canvas>
+        <h2 id="meName"></h2>
+        <div class="secret" id="meSecret"></div>
+      </div>
+      <div id="resultBox"></div>
+      <div class="card" id="thanksCard">
+        <h3>💌 Thank-you notes</h3>
+        <p class="muted" style="margin-top:0">Thank a coworker by name for something they did for you this year. They'll read your message from your <b>anonymous agent</b>, so they'll have to remember who they helped to work out who you are 😉<br><b>+<span id="thanksPts">2</span> points</b> for every note delivered.</p>
+        <div id="thanksList"></div>
+        <button class="btn red block" id="thanksBtn" style="margin-top:8px">💌 Write a thank-you note</button>
+      </div>
+      <div class="card">
+        <h3>🤫 Whisper to your agent</h3>
+        <p class="muted" style="margin-top:0">Steer its next village chat, e.g. "ask about pets" or "find a fellow taco lover".</p>
+        <form id="whisperForm" style="display:flex;gap:8px">
+          <label for="whisperIn" class="sr">Whisper</label>
+          <input id="whisperIn" class="input" maxlength="80" placeholder="ask about music">
+          <button class="btn" style="flex:none">Send</button>
+        </form>
+        <p class="muted" id="whisperNow" style="margin-bottom:0"></p>
+      </div>
+      <div class="card">
+        <h3>📜 How to win</h3>
+        <ol class="rules">
+          <li>Your agent roams the village on the big screen, passing on your clues. Everything it overhears lands in <b>Chats</b>.</li>
+          <li><b>Question agents</b> you've met: a few questions each, refilled at every clue level. They never lie, but they love riddles.</li>
+          <li>In <b>Suspects</b>, match each agent to a real person. <b>Top 3 scores win!</b> 🥇🥈🥉</li>
+          <li><b>+10</b> correct · <b>−3</b> wrong · <b>+3</b> locked early &amp; correct · <b>+1</b> for each person who met you and couldn't unmask you · <b>+2</b> for every thank-you note you send 💌</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>🗂️ My dossier</h3>
+        <div id="meDossier" class="muted"></div>
+      </div>
+      <div style="height:20px"></div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="navChats" aria-selected="true" aria-controls="tabChats" data-tab="Chats"><span class="ico" aria-hidden="true">💬</span>Chats<span id="bChats" class="badge hidden"></span></button>
+      <button role="tab" id="navSuspects" aria-selected="false" aria-controls="tabSuspects" data-tab="Suspects"><span class="ico" aria-hidden="true">🕵️</span>Suspects<span id="bSuspects" class="badge red hidden"></span></button>
+      <button role="tab" id="navMe" aria-selected="false" aria-controls="tabMe" data-tab="Me"><span class="ico" aria-hidden="true">🧝</span>My agent</button>
+    </nav>
+  </section>
+
+  <!-- ===================== THREAD ===================== -->
+  <section id="sThread" class="screen hidden" aria-labelledby="thName">
+    <header class="hdr">
+      <button class="icon-btn" id="thBack" aria-label="Back to chats">←</button>
+      <div id="thAvatar"></div>
+      <div class="grow"><h1 id="thName"></h1><div class="sub" id="thSub"></div></div>
+      <button class="icon-btn" id="thGuess" aria-label="Guess who this is">🕵️</button>
+    </header>
+    <div class="msgs chat-bg" id="thMsgs" role="log" aria-live="polite"></div>
+    <div id="thFooter"></div>
+  </section>
+
+  <div id="sheetHost"></div>
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/elf.js" onerror="window.ElfArt=null"></script>
+<script>
+(() => {
+  'use strict';
+  // ================= helpers =================
+  const $ = id => document.getElementById(id);
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') el.className = v; else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return el;
+  };
+  const fmtTime = t => t ? new Date(t - skew).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const fmtLeft = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('sa_' + k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem('sa_' + k, JSON.stringify(v)) };
+
+  const ASK_CHIPS = ['Which department?', 'In the Voice Committee?', 'In the Leadership Team?', 'VIP expertise?', 'Give me your best clue!'];
+  const STATIONS = { gifts: ['🎁', 'Gift Workshop'], cookies: ['🍪', 'Cookie Bakery'], tree: ['🎄', 'The Great Tree'], snowman: ['⛄', 'Snowman Field'], reindeer: ['🦌', 'Reindeer Stable'] };
+  const PHASE = {
+    lobby:         { pill: '🎅 Lobby', title: 'Recruiting agents', text: 'Waiting for the host to open the village. Get comfy!' },
+    village:       { pill: '🏘️ Village', title: 'The village is alive', text: 'Your agent is mingling. New clues arrive in Chats.' },
+    interrogation: { pill: '🔒 Interrogation', title: 'Interrogation round!', text: 'You are live with a mystery coworker.' },
+    finalcall:     { pill: '⏰ Final call', title: 'FINAL CALL', text: 'Last chance to fix your guesses in Suspects.' },
+    reveal:        { pill: '🎭 Unmasking', title: 'The Unmasking', text: 'All eyes on the big screen!' },
+    results:       { pill: '🏆 Results', title: 'Results are in', text: 'See your rank in My agent.' },
+  };
+  const editable = () => ['village', 'interrogation', 'finalcall'].includes(me?.phase);
+
+  // elf avatars, drawn once and cached as images
+  const avatarCache = new Map();
+  function avatarURL(a) {
+    if (!window.ElfArt?.draw) return null;
+    const key = a.agentId + a.color;
+    if (avatarCache.has(key)) return avatarCache.get(key);
+    let url = null;
+    try {
+      const S = 120, c = document.createElement('canvas'); c.width = c.height = S;
+      const ctx = c.getContext('2d');
+      ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); ctx.clip();
+      const g = ctx.createRadialGradient(S / 2, S * .38, S * .05, S / 2, S / 2, S * .6);
+      g.addColorStop(0, ElfArt.shade ? ElfArt.shade(a.color, .45) : a.color); g.addColorStop(1, '#0b1430');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+      const sc = S / 54;
+      ElfArt.draw(ctx, S / 2, S * .56 + 43.5 * sc, { color: a.color, seed: a.agentId, scale: sc, t: 0.4, state: 'idle', shadow: false });
+      url = c.toDataURL('image/png');
+    } catch (e) { console.warn(e); }
+    avatarCache.set(key, url);
+    return url;
+  }
+  function avatar(a, cls = '') {
+    const url = avatarURL(a);
+    return url ? h('img', { class: 'avatar ' + cls, src: url, alt: '' })
+               : h('div', { class: 'avatar ' + cls, style: `background:${a.color}`, 'aria-hidden': 'true' }, '🧝');
+  }
+
+  // ================= state =================
+  let me = null, skew = 0, tab = 'Chats', openThread = null, sheet = null;
+  let seen = store.get('seen', {});           // threadId -> message count seen
+  let lastRoundN = null, lastPhase = null;
+  const socket = io({ transports: ['websocket', 'polling'] });
+
+  // ================= toast =================
+  let toastT;
+  function toast(text, err) { const t = $('toast'); t.textContent = text; t.className = err ? 'err' : ''; clearTimeout(toastT); toastT = setTimeout(() => t.className = 'hidden', 3200); }
+  socket.on('toast', m => toast(m.text, m.error));
+
+  function showScreen(id) {
+    for (const s of ['sWelcome', 'sOnboard', 'sMain', 'sThread']) $(s).classList.toggle('hidden', s !== id);
+  }
+
+  // ================= connection / join =================
+  socket.on('connect', () => socket.emit('hello', { token: store.get('token', null) }));
+  socket.on('reset', () => { localStorage.clear(); location.reload(); });
+  socket.on('joined', ({ token }) => store.set('token', token));
+
+  let rosterPick = null;
+  socket.on('needJoin', ({ roster, open, session, reason }) => {
+    showScreen('sWelcome');
+    makeSnow();
+    $('joinOpen').classList.toggle('hidden', !open);
+    $('joinClosed').classList.toggle('hidden', open);
+    $('sessName').classList.toggle('hidden', !session);
+    $('sessName').textContent = session ? `🎄 ${session}` : '';
+    if (!open) {
+      const waiting = reason === 'nosession';
+      $('jcEmoji').textContent = waiting ? '⏳' : '🎄';
+      $('jcTitle').textContent = waiting ? 'Waiting for the host to start the game' : 'This game is already over';
+      $('jcText').textContent = waiting ? 'Keep this page open. It refreshes by itself the moment the session starts.' : 'No new recruits. See you at the next party!';
+    }
+    const box = $('rosterBox');
+    if (roster.length) {
+      $('joinLabel').textContent = 'Find your name';
+      $('joinName').placeholder = 'Search your name…';
+      box.classList.remove('hidden');
+      const draw = () => {
+        const q = $('joinName').value.trim().toLowerCase();
+        box.replaceChildren(...roster.filter(n => n.toLowerCase().includes(q)).slice(0, 80).map(n =>
+          h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n === rosterPick), onclick: () => { rosterPick = n; draw(); } }, h('span', { class: 'radio' }), n)));
+      };
+      $('joinName').oninput = draw; draw();
+    }
+  });
+  $('joinBtn').onclick = () => {
+    const name = $('rosterBox').classList.contains('hidden') ? $('joinName').value : rosterPick;
+    if (!name) return toast('Pick your name first', true);
+    socket.emit('join', { name });
+  };
+  $('joinName').addEventListener('keydown', e => { if (e.key === 'Enter' && $('rosterBox').classList.contains('hidden')) $('joinBtn').click(); });
+  function makeSnow() {
+    const s = $('snow'); if (s.childElementCount) return;
+    for (let i = 0; i < 26; i++) s.append(h('i', { style: `left:${Math.random() * 100}%;font-size:${8 + Math.random() * 14}px;animation-duration:${7 + Math.random() * 10}s;animation-delay:${-Math.random() * 15}s` }, '❄'));
+  }
+
+  // ================= onboarding chat =================
+  const ob = { i: 0, answers: {}, skips: 0, started: false, done: false };
+  const LEVEL_INTRO = { 1: '🟢 Easy ones first. These become vague clues.', 2: '🟡 Now your work life: department, committees, leadership. These come out in round 2.', 3: '🔴 Last few. These are the sharp clues, so make them guessable for people who know you!' };
+  function obPush(node) { $('obMsgs').append(node); $('obMsgs').scrollTop = 1e9; }
+  function obBot(text, cls = '') { obPush(h('div', { class: 'msg them first ' + cls }, h('span', { class: 'who', style: 'color:#d62839' }, 'Santa HQ'), text)); }
+  function obMe(text) { obPush(h('div', { class: 'msg me first' }, text)); }
+  function obTyping(ms) {
+    return new Promise(r => { const t = h('div', { class: 'typing', 'aria-label': 'Santa HQ is typing' }, h('i'), h('i'), h('i')); obPush(t);
+      setTimeout(() => { t.remove(); r(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms); });
+  }
+  async function startOnboarding() {
+    if (ob.started) return;
+    ob.started = true;
+    Object.assign(ob.answers, me.dossier || {});
+    obPush(h('div', { class: 'chip' }, '🔒 Messages are end-to-end encrypted by elves'));
+    await obTyping(600); obBot(`Welcome, recruit! You are now Agent ${me.codename} 🕵️`);
+    await obTyping(800); obBot(`I need ${me.questions.length} quick facts for your secret dossier. Your agent will drop them as clues while it chats. Be honest, but don't make it too obvious 😉`);
+    askNext();
+  }
+  async function askNext() {
+    const qs = me.questions;
+    $('obProgress').textContent = `${Math.min(ob.i + 1, qs.length)}/${qs.length}`;
+    if (ob.i >= qs.length) return finishOnboarding();
+    const q = qs[ob.i];
+    if (ob.i === 0 || qs[ob.i - 1].level !== q.level) { await obTyping(500); obBot(LEVEL_INTRO[q.level]); }
+    await obTyping(650);
+    obBot(q.q + (q.own ? '\n(This one is in your own words. Your agent will pass it on almost word for word.)' : ''));
+    const canSkip = q.type === 'text' && !q.own && ob.skips < 2;
+    const skipBtn = canSkip ? [h('button', { type: 'button', onclick: () => answer('') }, `Skip (${2 - ob.skips} left)`)] : [];
+    if (q.type === 'text') {
+      $('obIn').disabled = false;
+      $('obIn').placeholder = 'e.g. ' + q.ph;
+      $('obIn').value = ob.answers[q.id] || '';
+      $('obQuick').replaceChildren(...skipBtn);
+      $('obIn').focus({ preventScroll: true });
+    } else if (q.type === 'multi') {
+      // tap several chips, then Done
+      $('obIn').disabled = true; $('obIn').value = ''; $('obIn').placeholder = 'Tap all that apply, then Done';
+      const picked = new Set((ob.answers[q.id] || '').split(', ').filter(Boolean));
+      const draw = () => $('obQuick').replaceChildren(
+        ...q.options.map(o => h('button', { type: 'button', 'aria-pressed': String(picked.has(o)),
+          style: picked.has(o) ? 'background:var(--accent);color:#fff;border-color:var(--accent)' : '',
+          onclick: () => { if (o === 'None') picked.clear(); else picked.delete('None'); picked.has(o) ? picked.delete(o) : picked.add(o); draw(); } }, (picked.has(o) ? '✓ ' : '') + o)),
+        h('button', { type: 'button', disabled: !picked.size, style: 'background:var(--red);color:#fff;border-color:var(--red)', onclick: () => answer([...picked].join(', ')) }, 'Done ➤'));
+      draw();
+    } else {
+      // choice / yes-no: one tap answers
+      $('obIn').disabled = true; $('obIn').value = ''; $('obIn').placeholder = 'Tap an answer above';
+      $('obQuick').replaceChildren(...q.options.map(o => h('button', { type: 'button', onclick: () => answer(o) }, o)));
+    }
+  }
+  function answer(text) {
+    const q = me.questions[ob.i]; if (!q || ob.done) return;
+    text = text.trim();
+    if (!text && ob.skips >= 2) return toast('Please answer this one 🙏', true);
+    if (text) { ob.answers[q.id] = text; obMe(text); } else { ob.skips++; delete ob.answers[q.id]; obMe('(skipped)'); }
+    ob.i++; $('obIn').value = ''; $('obIn').disabled = false; $('obQuick').replaceChildren();
+    askNext();
+  }
+  $('obForm').onsubmit = e => {
+    e.preventDefault(); if (ob.done) return;
+    const q = me.questions[ob.i]; if (q && q.type !== 'text') return toast('Tap one of the answers above');
+    const v = $('obIn').value; if (!v.trim()) return toast(q?.own ? 'Write a clue about yourself' : 'Type an answer or tap Skip'); answer(v);
+  };
+  async function finishOnboarding() {
+    ob.done = true;
+    $('obIn').placeholder = 'Dossier complete'; $('obIn').disabled = true;
+    await obTyping(700);
+    obBot('Perfect. Here is your dossier 🗂️');
+    obPush(h('div', { class: 'msg them' }, me.questions.filter(q => ob.answers[q.id]).map(q => h('div', { style: 'margin:3px 0' }, h('b', {}, q.q), h('br'), ob.answers[q.id]))));
+    $('obQuick').replaceChildren(
+      h('button', { type: 'button', style: 'background:var(--accent);color:#fff;border:0', onclick: () => socket.emit('dossier', { answers: ob.answers }) }, '🔏 Seal my dossier'),
+      h('button', { type: 'button', onclick: restartOnboarding }, '✏️ Start over'));
+  }
+  function restartOnboarding() {
+    Object.assign(ob, { i: 0, skips: 0, done: false }); $('obIn').disabled = false;
+    obPush(h('div', { class: 'chip' }, 'Starting over')); askNext();
+  }
+
+  // ================= main state handling =================
+  socket.on('me', data => {
+    me = data; skew = data.now - Date.now();
+    if (!me.dossierDone) { showScreen('sOnboard'); startOnboarding(); return; }
+    if ($('sMain').classList.contains('hidden') && $('sThread').classList.contains('hidden')) showScreen(openThread ? 'sThread' : 'sMain');
+
+    // round started → jump into the live chat
+    if (me.round && me.round.n !== lastRoundN) { lastRoundN = me.round.n; navigator.vibrate?.([120, 60, 120]); toast('🔒 Interrogation started — you are live!'); openChat('live'); }
+    if (!me.round) { lastRoundN = null; if (openThread === 'live') openChat(null); }
+    if (lastPhase && lastPhase !== me.phase) {
+      navigator.vibrate?.(150);
+      if (me.phase === 'finalcall') { toast('⏰ Final call! Lock in your guesses'); setTab('Suspects'); }
+      if (me.phase === 'reveal') toast('🎭 Look up at the big screen!');
+      if (me.phase === 'results') { openChat(null); setTab('Me'); }
+    }
+    lastPhase = me.phase;
+    const notes = me.caseFiles.filter(f => f.kind === 'thanks').length;
+    if (notes > store.get('notes', 0)) { store.set('notes', notes); navigator.vibrate?.([60, 40, 60]); toast('💌 Someone sent you a thank-you note! Check your chats'); }
+    const gifts = me.caseFiles.filter(f => f.kind === 'gift').length;
+    if (gifts > (store.get('gifts', 0))) { store.set('gifts', gifts); navigator.vibrate?.([80, 40, 80, 40, 200]); toast('🛷 Santa dropped you a GOLDEN CLUE! Check your chats ✨'); }
+    renderAll();
+  });
+
+  function renderAll() {
+    renderHeader(); renderChats(); renderSuspects(); renderMe();
+    if (openThread) renderThread();
+    if (sheet && sheet.type !== 'thanks') renderSheet();
+  }
+
+  // ================= threads model =================
+  function threads() {
+    const map = new Map();
+    for (const s of me.suspects) map.set(s.agentId, { id: s.agentId, agent: s, files: [], count: 0, last: 0, lastText: '' });
+    for (const f of me.caseFiles) for (const p of f.partners) {
+      if (!map.has(p.agentId)) map.set(p.agentId, { id: p.agentId, agent: { ...p, meetings: 0 }, files: [], count: 0, last: 0, lastText: '' });
+      const t = map.get(p.agentId);
+      t.files.push(f); t.count += f.lines.length; t.last = Math.max(t.last, f.at);
+      const l = f.lines[f.lines.length - 1];
+      if (l) t.lastText = f.kind === 'thanks' ? '💌 sent you a thank-you note!' : f.kind === 'gift' ? '🛷 Golden clue from Santa!' : f.kind === 'ask' ? (f.pending ? '⏳ Waiting for an answer…' : `❓ ${l.text}`)
+        : (f.kind === 'agent' ? (l.me ? '🧝 Your agent: ' : '') : (l.me ? 'You: ' : '')) + l.text;
+    }
+    return [...map.values()].sort((a, b) => b.last - a.last);
+  }
+  const unread = t => Math.max(0, t.count - (seen[t.id] || 0));
+  function markSeen(id, count) { if ((seen[id] || 0) !== count) { seen[id] = count; store.set('seen', seen); } }
+  function hqMessages() {
+    const list = [
+      { text: `Welcome, Agent ${me.codename}! 🎄 Your agent is out in the village. Every chat it has shows up here as its own conversation.` },
+      { text: `❓ Open any agent's chat to QUESTION it. You get ${me.asksPerLevel} questions per agent at each clue level. Agents never lie, but they love riddles.` },
+      { text: '🕵️ Tap Guess in any chat (or open Suspects) to name who is behind that agent. The top 3 scores win! 🥇🥈🥉' },
+      { text: `💌 Thank someone! In My agent you can send up to ${me.thanks.max} thank-you notes to coworkers by name, and each one earns you +${me.thanks.points} points. Your agent delivers them anonymously.` },
+    ];
+    const order = ['lobby', 'village', 'finalcall', 'reveal', 'results'];
+    const idx = order.indexOf(me.phase === 'interrogation' ? 'village' : me.phase);
+    if (idx >= 1) list.push({ text: `🏘️ The village is open! Clue level is now ${me.clueLevel} of 3.` });
+    if (me.clueLevel >= 2 && idx >= 1) list.push({ text: '🟡 Clue level 2: work clues are out. Department, Voice Committee, Leadership. Your questions refilled!' });
+    if (me.clueLevel >= 3 && idx >= 1) list.push({ text: '🔴 Clue level 3: VIP expertise and the sharpest clues. Questions refilled again!' });
+    if (me.sleighs > 0) list.push({ text: '🛷 Ho ho ho! Santa just flew over the village and dropped you a GOLDEN CLUE. Find it in your chats ✨' });
+    if (me.phase === 'interrogation') list.push({ text: '🔒 A live chat round is on. Open the pinned chat at the top!' });
+    if (idx >= 2) list.push({ text: '⏰ FINAL CALL — guesses lock when the timer hits zero.' });
+    if (idx >= 3) list.push({ text: '🎭 Guesses are locked. Watch the big screen for the Unmasking!' });
+    if (idx >= 4) list.push({ text: '🏆 Results are in — check My agent for your rank.' });
+    return list;
+  }
+
+  // ================= header =================
+  function renderHeader() {
+    const p = PHASE[me.phase];
+    $('mainPhase').textContent = p.pill;
+    $('mainTitle').textContent = { Chats: 'Secret Santa Thanks', Suspects: 'Suspects', Me: 'My agent' }[tab];
+    $('mainSub').textContent = `Agent ${me.codename}` + (editable() ? ` · clue level ${me.clueLevel}/3` : '');
+  }
+
+  // ================= chats list =================
+  function renderChats() {
+    const q = $('chatSearch').value.trim().toLowerCase();
+    // phase banner
+    const p = PHASE[me.phase];
+    const bannerCls = me.phase === 'finalcall' ? 'banner' : me.phase === 'results' ? 'banner gold' : 'banner green';
+    $('bannerBox').replaceChildren(h('div', { class: bannerCls, role: 'status' },
+      h('span', { class: 'emoji', 'aria-hidden': 'true' }, p.pill.split(' ')[0]),
+      h('div', {}, h('b', {}, p.title), h('small', {}, p.text)),
+      me.phase === 'finalcall' ? h('button', { class: 'btn gold', style: 'min-height:40px;padding:8px 14px', onclick: () => setTab('Suspects') }, 'Guess') : null));
+
+    const rows = [];
+    if (me.round) {
+      const r = me.round, last = r.messages[r.messages.length - 1];
+      rows.push(chatRow({ id: 'live', avatarEl: h('div', { class: 'avatar live', 'aria-hidden': 'true' }, '🔒'),
+        name: `Interrogation · Round ${r.n}`, time: 'LIVE', timeNew: true,
+        preview: last ? (last.me ? 'You: ' : last.who ? `${last.who}: ` : '') + last.text : 'Say hi 👋',
+        badge: unreadLive(), pin: true }));
+    }
+    const hq = hqMessages();
+    rows.push(chatRow({ id: 'hq', avatarEl: h('div', { class: 'avatar hq', 'aria-hidden': 'true' }, '🎅'), name: 'Santa HQ ✔︎',
+      preview: hq[hq.length - 1].text, badge: Math.max(0, hq.length - (seen.hq || 0)), pin: true }));
+    const ts = threads().filter(t => !q || t.agent.codename.toLowerCase().includes(q));
+    for (const t of ts) {
+      rows.push(chatRow({ id: t.id, avatarEl: avatar(t.agent), name: `Agent ${t.agent.codename}`,
+        time: fmtTime(t.last), preview: t.lastText || 'Met in an interrogation', badge: unread(t), guess: guessTag(t.agent) }));
+    }
+    $('chatList').replaceChildren(...rows, ts.length ? '' : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🧝'),
+      q ? 'No agent matches that search.' : 'Your agent is still looking for someone to talk to… New conversations will pop up here.'));
+    const totalUnread = ts.reduce((n, t) => n + unread(t), 0) + Math.max(0, hq.length - (seen.hq || 0)) + (me.round ? unreadLive() : 0);
+    $('bChats').textContent = totalUnread; $('bChats').classList.toggle('hidden', !totalUnread);
+  }
+  const unreadLive = () => me.round ? Math.max(0, me.round.messages.length - (seen['live' + me.round.n] || 0)) : 0;
+  function guessTag(s) {
+    const name = s.guess && me.names.find(n => n.nameId === s.guess)?.name;
+    if (s.truth !== undefined) return h('span', { class: 'tag ' + (s.correct ? 'guessed' : '') }, s.correct ? '✅ ' : '❌ ', s.truth);
+    if (!name) return editable() ? h('span', { class: 'tag' }, '❓ no guess') : null;
+    return h('span', { class: 'tag ' + (s.locked ? 'locked' : 'guessed') }, (s.locked ? '🔒 ' : '🧩 ') + name);
+  }
+  function chatRow({ id, avatarEl, name, time = '', timeNew, preview, badge, guess, pin }) {
+    return h('button', { class: 'row', role: 'listitem', onclick: () => openChat(id), 'aria-label': `${name}${badge ? `, ${badge} unread` : ''}` },
+      avatarEl,
+      h('div', { class: 'body' },
+        h('div', { class: 'top' }, h('span', { class: 'name' }, name), h('span', { class: 'time' + (badge || timeNew ? ' new' : '') }, time)),
+        h('div', { class: 'bottom' }, h('span', { class: 'preview' }, preview), guess || null, pin && !badge ? h('span', { 'aria-hidden': 'true', class: 'time' }, '📌') : null, badge ? h('span', { class: 'badge' }, badge) : null)));
+  }
+  $('chatSearch').oninput = () => renderChats();
+
+  // ================= thread view =================
+  function openChat(id) {
+    openThread = id;
+    if (!id) { showScreen('sMain'); return; }
+    showScreen('sThread');
+    $('sThread').classList.remove('slide-in'); void $('sThread').offsetWidth; $('sThread').classList.add('slide-in');
+    $('thMsgs').dataset.thread = '';
+    renderThread();
+    $('thBack').focus({ preventScroll: true });
+  }
+  $('thBack').onclick = () => openChat(null);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheet) closeSheet(); else if (openThread) openChat(null); } });
+
+  function bubbles(lines, { agentChat, partnerName, partnerColor } = {}) {
+    const out = []; let prev = null;
+    for (const l of lines) {
+      if (l.sys) { out.push(h('div', { class: l.text.includes('clue card') || l.text.includes('Intel') ? 'msg clue' : 'chip' }, l.text)); prev = null; continue; }
+      const side = l.me ? 'me' : 'them';
+      const first = prev !== side + (l.who || '');
+      const who = !l.me && first ? (l.who || partnerName) : (l.me && first && agentChat ? '🧝 Your agent' : null);
+      out.push(h('div', { class: `msg ${side}${first ? ' first' : ''}` },
+        who ? h('span', { class: 'who', style: `color:${l.me ? '#1b8a52' : (partnerColor || '#d62839')}` }, who) : null,
+        l.text, l.t ? h('span', { class: 'meta' }, fmtTime(l.t)) : null));
+      prev = side + (l.who || '');
+    }
+    return out;
+  }
+
+  function renderThread() {
+    const box = $('thMsgs');
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || box.dataset.thread !== openThread;
+    const footer = $('thFooter');
+    let content = [], count = 0;
+
+    if (openThread === 'hq') {
+      $('thAvatar').replaceChildren(h('div', { class: 'avatar sm hq', 'aria-hidden': 'true' }, '🎅'));
+      $('thName').textContent = 'Santa HQ ✔︎'; $('thSub').textContent = 'Official game announcements';
+      $('thGuess').classList.add('hidden');
+      const msgs = hqMessages(); count = msgs.length;
+      content = [h('div', { class: 'chip' }, '📌 Only Santa HQ can send messages'), ...bubbles(msgs.map(m => ({ text: m.text, who: 'Santa HQ' })), { partnerColor: '#d62839' })];
+      footer.replaceChildren();
+      markSeen('hq', count);
+    } else if (openThread === 'live') {
+      const r = me.round; if (!r) return openChat(null);
+      $('thAvatar').replaceChildren(h('div', { class: 'avatar sm live', 'aria-hidden': 'true' }, '🔒'));
+      $('thName').textContent = r.partners.map(p => p.codename).join(' & ');
+      $('thGuess').classList.toggle('hidden', !editable());
+      content = [h('div', { class: 'chip date' }, `Interrogation · Round ${r.n}`),
+        h('div', { class: 'chip' }, '🔒 They don\'t know who you are either. Don\'t say your name — it gets blurred anyway!'),
+        ...bubbles(r.messages, { partnerColor: r.partners[0]?.color })];
+      count = r.messages.length;
+      if (!footer.querySelector('#liveForm')) {
+        const input = h('input', { id: 'liveIn', maxlength: 300, autocomplete: 'off', placeholder: 'Ask a sneaky question…', 'aria-label': 'Message' });
+        footer.replaceChildren(
+          h('div', { class: 'quick', id: 'clueRow' }),
+          h('form', { class: 'composer', id: 'liveForm', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; socket.emit('chat', { text: v }); input.value = ''; input.focus(); } },
+            h('div', { class: 'field' }, input), h('button', { class: 'send', 'aria-label': 'Send message' }, '➤')));
+      }
+      $('clueRow').replaceChildren(...r.partners.map(p => h('button', { type: 'button', disabled: r.cluesLeft <= 0,
+        onclick: () => socket.emit('clueCard', { agentId: p.agentId }) }, `🃏 Clue card on ${p.codename} · ${r.cluesLeft} left`)));
+      markSeen('live' + r.n, count);
+    } else {
+      const t = threads().find(x => x.id === openThread);
+      if (!t) return openChat(null);
+      const a = t.agent;
+      $('thAvatar').replaceChildren(avatar(a, 'sm'));
+      $('thName').textContent = `Agent ${a.codename}`;
+      const g = a.guess && me.names.find(n => n.nameId === a.guess)?.name;
+      $('thSub').textContent = a.truth !== undefined ? `It was ${a.truth} ${a.correct ? '✅' : '❌'}` : `met ${a.meetings}× · ${g ? (a.locked ? '🔒 ' : 'your guess: ') + g : 'tap 🕵️ to guess'}`;
+      $('thGuess').classList.toggle('hidden', !editable());
+      for (const f of t.files) {
+        if (f.kind === 'agent') {
+          const [e, n] = STATIONS[f.station] || ['🏘️', 'the village'];
+          content.push(h('div', { class: 'chip date' }, `${e} ${n} · ${fmtTime(f.at)}`),
+            h('div', { class: 'chip' }, `🧝 Your agent bumped into ${a.codename} and overheard…`));
+          content.push(...bubbles(f.lines, { agentChat: true, partnerName: a.codename, partnerColor: a.color }));
+        } else if (f.kind === 'ask') {
+          content.push(...bubbles(f.lines, { partnerName: a.codename, partnerColor: a.color }));
+          if (f.pending) content.push(h('div', { class: 'typing', 'aria-label': `${a.codename} is typing` }, h('i'), h('i'), h('i')));
+        } else if (f.kind === 'thanks') {
+          content.push(h('div', { class: 'chip date' }, `💌 ${fmtTime(f.at)}`),
+            h('div', { class: 'msg thanks' }, `💌 Agent ${a.codename} thanked you:`, h('q', {}, f.lines[0].text),
+              h('span', { class: 'muted', style: 'color:#7a2a40' }, 'Who did you help? Work out who sent it, then guess!'), h('span', { class: 'meta' }, fmtTime(f.at))));
+        } else if (f.kind === 'gift') {
+          content.push(h('div', { class: 'msg gold' }, f.lines[0].text, h('span', { class: 'meta' }, fmtTime(f.at))));
+        } else {
+          content.push(h('div', { class: 'chip date' }, `🔒 Interrogation · ${fmtTime(f.at)}`));
+          content.push(...bubbles(f.lines, { partnerName: a.codename, partnerColor: a.color }));
+        }
+        count += f.lines.length;
+      }
+      if (!t.files.length) content.push(h('div', { class: 'chip' }, 'You met this agent in a live interrogation that is still going on.'));
+      if (!editable()) footer.replaceChildren();
+      else {
+        // ask box is built once per thread so typing survives live updates
+        if (footer.dataset.thread !== a.agentId || !footer.querySelector('#askForm')) {
+          footer.dataset.thread = a.agentId;
+          const input = h('input', { id: 'askIn', maxlength: 200, autocomplete: 'off', 'aria-label': `Ask ${a.codename} a question` });
+          const send = v => { v = v.trim(); if (!v) return; socket.emit('ask', { agentId: a.agentId, text: v }); input.value = ''; };
+          footer.replaceChildren(
+            h('div', { class: 'quick', id: 'askChips' }, ...ASK_CHIPS.map(c => h('button', { type: 'button', onclick: () => send(c) }, c))),
+            h('form', { class: 'composer', id: 'askForm', style: 'padding-bottom:6px', onsubmit: e => { e.preventDefault(); send(input.value); } },
+              h('div', { class: 'field' }, input), h('button', { class: 'send', id: 'askSend', 'aria-label': 'Ask' }, '➤')),
+            h('div', { class: 'guessbar', id: 'guessRow' }));
+        }
+        const left = a.asksLeft ?? 0, pending = t.files.some(f => f.kind === 'ask' && f.pending);
+        $('askIn').placeholder = left > 0 ? `Ask ${a.codename} anything · ${left} question${left === 1 ? '' : 's'} left` : (me.clueLevel < 3 ? 'No questions left. More unlock at the next clue level' : 'No questions left for this agent');
+        $('askIn').disabled = left <= 0 || pending; $('askSend').disabled = left <= 0 || pending;
+        $('askChips').classList.toggle('hidden', left <= 0 || pending);
+        for (const b of $('askChips').children) b.disabled = left <= 0 || pending;
+        $('guessRow').replaceChildren(
+          h('div', { style: 'flex:1;min-width:0' }, h('b', {}, g ? `Your guess: ${g}` : `Who is ${a.codename}?`), h('div', { class: 'muted' }, a.locked ? 'Locked in 🔒' : 'Read the clues, ask questions, then make your call.')),
+          a.locked ? null : h('button', { class: 'btn red', onclick: () => openSheet(a.agentId) }, g ? 'Change' : 'Guess'));
+      }
+      markSeen(t.id, count);
+    }
+    box.replaceChildren(...content);
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+    box.dataset.thread = openThread;
+  }
+  $('thGuess').onclick = () => {
+    if (openThread === 'live') { const p = me.round?.partners; if (p?.length) openSheet(p[0].agentId); }
+    else if (openThread && openThread !== 'hq') openSheet(openThread);
+  };
+
+  // ================= guess sheet =================
+  function openSheet(agentId) {
+    if (!editable()) return;
+    sheet = { agentId, q: '' };
+    const host = $('sheetHost');
+    const search = h('input', { class: 'input', placeholder: 'Search names…', 'aria-label': 'Search names', oninput: e => { sheet.q = e.target.value; renderSheet(); } });
+    host.replaceChildren(
+      h('div', { class: 'scrim', onclick: closeSheet }),
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheetTitle' },
+        h('div', { class: 'grab', 'aria-hidden': 'true' }),
+        h('div', { class: 'row', style: 'min-height:0;padding:4px 16px' }, h('div', { id: 'sheetAvatar' }), h('div', { style: 'flex:1' }, h('h2', { id: 'sheetTitle', style: 'margin:0' }), h('div', { class: 'muted', id: 'sheetSub' }))),
+        h('div', { style: 'padding:6px 16px' }, search),
+        h('div', { class: 'scroll', id: 'sheetList', role: 'radiogroup', 'aria-labelledby': 'sheetTitle' }),
+        h('div', { class: 'actions', id: 'sheetActions' })));
+    renderSheet();
+    setTimeout(() => search.focus({ preventScroll: true }), 50);
+  }
+  function closeSheet() { sheet = null; $('sheetHost').replaceChildren(); }
+
+  // ----- 💌 thank-you note sheet -----
+  function openThanksSheet() {
+    const sentTo = new Set(me.thanks.sent.map(n => n.toName));
+    sheet = { type: 'thanks', nameId: null };
+    const list = h('div', { class: 'scroll', role: 'radiogroup', 'aria-label': 'Who do you want to thank?', style: 'max-height:34vh' });
+    const search = h('input', { class: 'input', placeholder: 'Search names…', 'aria-label': 'Search names', oninput: () => draw() });
+    const note = h('textarea', { class: 'input', maxlength: 200, rows: 3, 'aria-label': 'Your thank-you note', placeholder: 'Thanks for staying late to help me fix the payroll export! 🙏', style: 'resize:none' });
+    const sendBtn = h('button', { class: 'btn red', onclick: () => {
+      if (!sheet.nameId) return toast('Pick who to thank', true);
+      if (note.value.trim().length < 5) return toast('Write a few words of thanks', true);
+      socket.emit('thank', { nameId: sheet.nameId, text: note.value }); closeSheet();
+    } }, '💌 Send');
+    function draw() {
+      const q = search.value.trim().toLowerCase();
+      list.replaceChildren(...me.names.filter(n => n.name.toLowerCase().includes(q)).map(n => h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n.nameId === sheet.nameId),
+        disabled: sentTo.has(n.name), onclick: () => { sheet.nameId = n.nameId; draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }), n.name, sentTo.has(n.name) ? h('span', { class: 'note' }, 'already thanked') : null)));
+    }
+    $('sheetHost').replaceChildren(
+      h('div', { class: 'scrim', onclick: closeSheet }),
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tsTitle' },
+        h('div', { class: 'grab', 'aria-hidden': 'true' }),
+        h('h2', { id: 'tsTitle' }, '💌 Who do you want to thank?'),
+        h('p', { class: 'hint' }, 'They see your note from your agent, not from you. Mention something they would remember!'),
+        h('div', { style: 'padding:4px 16px' }, search), list,
+        h('div', { style: 'padding:8px 16px 0' }, note),
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: closeSheet }, 'Cancel'), sendBtn)));
+    draw();
+    setTimeout(() => search.focus({ preventScroll: true }), 50);
+  }
+  $('thanksBtn').onclick = () => { if (me.names.length) openThanksSheet(); else toast('Nobody else has joined yet. Try again in a minute!'); };
+  function renderSheet() {
+    const s = me.suspects.find(x => x.agentId === sheet.agentId);
+    if (!s || !editable()) return closeSheet();
+    $('sheetAvatar').replaceChildren(avatar(s, 'sm'));
+    $('sheetTitle').textContent = `Who is ${s.codename}?`;
+    $('sheetSub').textContent = s.locked ? 'This guess is locked 🔒' : 'Tap a name. You can change it until you lock it.';
+    const assigned = new Map(me.suspects.filter(x => x.guess && x.agentId !== s.agentId).map(x => [x.guess, x.codename]));
+    const q = sheet.q.trim().toLowerCase();
+    $('sheetList').replaceChildren(...me.names.filter(n => n.name.toLowerCase().includes(q)).map(n =>
+      h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n.nameId === s.guess), disabled: s.locked,
+        onclick: () => socket.emit('guess', { agentId: s.agentId, nameId: n.nameId === s.guess ? null : n.nameId }) },
+        h('span', { class: 'radio', 'aria-hidden': 'true' }), n.name, assigned.has(n.nameId) ? h('span', { class: 'note' }, `on ${assigned.get(n.nameId)}`) : null)));
+    $('sheetActions').replaceChildren(
+      h('button', { class: 'btn ghost', onclick: () => { const id = s.agentId; closeSheet(); if (openThread !== id) openChat(id); } }, '💬 Clues'),
+      h('button', { class: 'btn ghost', onclick: closeSheet }, 'Done'),
+      h('button', { class: 'btn gold', disabled: !s.guess || s.locked, onclick: () => { socket.emit('lock', { agentId: s.agentId }); toast(me.phase === 'finalcall' ? '🔒 Locked' : '🔒 Locked early: +3 if right!'); } },
+        s.locked ? '🔒 Locked' : me.phase === 'finalcall' ? '🔒 Lock' : '🔒 Lock (+3)'));
+  }
+
+  // ================= suspects tab =================
+  function renderSuspects() {
+    const open = me.suspects.filter(s => !s.guess);
+    const hint = me.phase === 'results' ? 'The truth is out! ✅ means you got it right.'
+      : me.phase === 'reveal' ? 'Guesses are locked. Watch the Unmasking on the big screen!'
+      : me.phase === 'finalcall' ? '⏰ Final call! Every agent you\'ve met is a chance for +10.'
+      : 'Everyone your agent has met. Tap one to guess. Wrong guesses cost −3, so trust your gut!';
+    $('suspectHint').replaceChildren(h('div', { class: me.phase === 'finalcall' ? 'banner' : 'banner green' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🕵️'),
+      h('div', {}, h('b', {}, `${me.suspects.length - open.length} of ${me.suspects.length} guessed`), h('small', {}, hint))));
+    const sorted = [...me.suspects].sort((a, b) => (a.guess ? 1 : 0) - (b.guess ? 1 : 0) || b.meetings - a.meetings);
+    const groups = [['Needs a guess', sorted.filter(s => !s.guess)], ['Guessed', sorted.filter(s => s.guess)]];
+    const out = [];
+    for (const [title, list] of groups) {
+      if (!list.length) continue;
+      out.push(h('div', { class: 'section-title' }, `${title} · ${list.length}`));
+      for (const s of list) out.push(h('button', { class: 'row', role: 'listitem', onclick: () => editable() ? openSheet(s.agentId) : openChat(s.agentId) },
+        avatar(s), h('div', { class: 'body' },
+          h('div', { class: 'top' }, h('span', { class: 'name' }, `Agent ${s.codename}`), h('span', { class: 'time' }, `met ${s.meetings}×`)),
+          h('div', { class: 'bottom' }, guessTag(s) || h('span', { class: 'preview' }, '—'), h('span', { class: 'preview' }, ''),
+            h('span', { class: 'time', 'aria-hidden': 'true' }, editable() && !s.locked ? 'Tap to guess ›' : '›')))));
+    }
+    $('suspectList').replaceChildren(...(out.length ? out : [h('div', { class: 'empty' }, h('div', { class: 'big' }, '🕵️'), 'No suspects yet. Agents appear here once your agent meets them or you interrogate them.')]));
+    const n = editable() ? open.length : 0;
+    $('bSuspects').textContent = n; $('bSuspects').classList.toggle('hidden', !n);
+  }
+
+  // ================= me tab =================
+  let portraitFor = null;
+  function renderThanks() {
+    const t = me.thanks, open = !['reveal', 'results'].includes(me.phase);
+    $('thanksList').replaceChildren(...t.sent.map(n => h('div', { class: 'note-sent' },
+      h('b', {}, `To ${n.toName}`), h('span', { class: 'muted' }, n.delivered ? ' · ✓ delivered' : ' · ⏳ delivered when the village opens'), h('div', {}, n.text))));
+    const left = t.max - t.sent.length;
+    $('thanksBtn').disabled = left <= 0 || !open;
+    $('thanksBtn').textContent = left <= 0 ? '💌 All notes sent' : `💌 Write a thank-you note (${left} left · +${t.points} pts each)`;
+    $('thanksPts').textContent = t.points;
+  }
+  function renderMe() {
+    renderThanks();
+    if (portraitFor !== me.agentId) {
+      portraitFor = me.agentId;
+      try { window.ElfArt?.portrait?.($('meCanvas'), { color: me.color, seed: me.agentId }); } catch (e) { console.warn(e); }
+    }
+    $('meName').textContent = `Agent ${me.codename}`;
+    $('meSecret').textContent = `🔒 Secret identity: ${me.realName} (only you can see this)`;
+    $('whisperNow').textContent = me.whisper ? `Current whisper: "${me.whisper}" — used in its next chat` : '';
+    $('meDossier').replaceChildren(...me.questions.filter(q => me.dossier[q.id]).map(q => h('div', { style: 'margin:8px 0' }, h('b', { style: 'color:var(--ink)' }, q.q), h('br'), me.dossier[q.id])));
+    const r = me.results;
+    if (me.phase === 'results' && r) {
+      $('resultBox').replaceChildren(h('div', { class: 'card', style: 'text-align:center' },
+        r.rank <= 3 && r.score > 0 ? h('div', { style: 'font-size:1.1rem;font-weight:800;color:#b8860b;margin-bottom:6px' }, `${['🥇', '🥈', '🥉'][r.rank - 1]} You're one of Santa's Top 3 Elves!`) : null,
+        h('div', { class: 'muted' }, 'Your rank'), h('div', { class: 'rank' }, `#${r.rank}`), h('div', { class: 'muted' }, `of ${r.total} agents · ${r.score} points`),
+        h('div', { class: 'stats', style: 'margin-top:14px' },
+          h('div', {}, h('b', { class: 'ok' }, r.correct), 'correct'), h('div', {}, h('b', { class: 'bad' }, r.wrong), 'wrong'),
+          h('div', {}, h('b', {}, `${r.identifiedBy}/${r.metBy}`), 'unmasked you')),
+        h('p', { class: 'muted' }, `🥷 +${r.stealth} stealth points` + (r.thanks ? ` · 💌 +${r.thanks * me.thanks.points} for ${r.thanks} thank-you note${r.thanks > 1 ? 's' : ''}` : ''))),
+        ...(r.awards?.length ? [h('div', { class: 'card' }, h('h3', {}, '🏅 Awards'), ...r.awards.map(a => h('p', { style: 'margin:8px 0' }, `${a.emoji} `, h('b', {}, a.title), h('br'), h('span', { class: 'muted' }, `${a.who.join(' & ')} — ${a.text}`))))] : []));
+    } else $('resultBox').replaceChildren();
+  }
+  $('whisperForm').onsubmit = e => { e.preventDefault(); socket.emit('whisper', { text: $('whisperIn').value }); $('whisperIn').value = ''; toast('🤫 Whispered to your agent'); };
+
+  // ================= tabs =================
+  function setTab(t) {
+    tab = t;
+    for (const b of document.querySelectorAll('nav.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+    for (const id of ['Chats', 'Suspects', 'Me']) $('tab' + id).classList.toggle('hidden', id !== t);
+    if (openThread) openChat(null);
+    if (me) renderHeader();
+  }
+  for (const b of document.querySelectorAll('nav.tabs button')) b.onclick = () => setTab(b.dataset.tab);
+
+  // ================= timers =================
+  setInterval(() => {
+    if (!me) return;
+    const end = me.round?.endsAt || (me.phase === 'finalcall' ? me.phaseEndsAt : null);
+    const left = end ? end - (Date.now() + skew) : null;
+    $('mainTimer').textContent = left !== null ? '⏱ ' + fmtLeft(left) : '';
+    if (openThread === 'live' && me.round) $('thSub').textContent = `online · ends in ${fmtLeft(me.round.endsAt - (Date.now() + skew))}`;
+  }, 250);
+})();
+</script>
+</body>
+</html>

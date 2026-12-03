@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d3b2c">
+<title>Host · Secret Santa Thanks</title>
+<style>
+  :root { --hdr:#0d3b2c; --hdr2:#145a41; --bg:#f3f5f4; --card:#fff; --ink:#111b21; --muted:#5d6c74; --line:#e2e8e5;
+    --green:#1fa463; --red:#d62839; --gold:#f4c542; --soft:#e7f7ee; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1512; --card:#13211c; --ink:#e9edef; --muted:#9aaab0; --line:#22332d; --soft:#123a2a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  header { background: linear-gradient(180deg,var(--hdr2),var(--hdr)); color:#fff; padding: 14px 20px 18px; position: relative; }
+  header::after { content:""; position:absolute; left:0; right:0; bottom:-6px; height:8px;
+    background: radial-gradient(circle at 6px 3px,#ff4d5e 2.6px,transparent 3.2px) 0 0/48px 8px, radial-gradient(circle at 18px 4px,#ffd24d 2.6px,transparent 3.2px) 0 0/48px 8px,
+                radial-gradient(circle at 30px 3px,#4dd6ff 2.6px,transparent 3.2px) 0 0/48px 8px, radial-gradient(circle at 42px 4px,#6dff8a 2.6px,transparent 3.2px) 0 0/48px 8px;
+    animation: tw 2.4s steps(2) infinite; }
+  @keyframes tw { 50% { filter: brightness(1.6); opacity:.75; } }
+  header .in { max-width: 1180px; margin: 0 auto; display:flex; gap: 16px; align-items:center; flex-wrap: wrap; }
+  header h1 { margin:0; font-size: 1.35rem; }
+  header .links { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  header a { color:#fff; background: rgba(255,255,255,.14); padding: 8px 12px; border-radius: 99px; text-decoration:none; font-weight:600; font-size:.9rem; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 20px 40px; }
+  .grid { display:grid; grid-template-columns: 1.35fr 1fr; gap:16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .card + .card { margin-top: 16px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .btn { border:0; border-radius: 14px; padding: 12px 18px; font-weight: 700; cursor:pointer; background: var(--bg); color: var(--ink); border: 1px solid var(--line); min-height: 46px; }
+  .btn:hover { filter: brightness(.97); }
+  .btn.green { background: var(--green); color:#fff; border-color: transparent; }
+  .btn.red { background: var(--red); color:#fff; border-color: transparent; }
+  .btn.gold { background: var(--gold); color:#3a2600; border-color: transparent; }
+  .btn.on { outline: 3px solid var(--gold); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  input[type=number] { width: 74px; padding: 10px; border-radius: 10px; border:1px solid var(--line); background: var(--bg); }
+  textarea, .search { width:100%; padding: 10px 12px; border-radius: 12px; border:1px solid var(--line); background: var(--bg); }
+  textarea { min-height: 130px; }
+
+  /* now panel */
+  .now { display:flex; gap: 18px; align-items:center; flex-wrap: wrap; }
+  .now .emoji { font-size: 3rem; width: 76px; height: 76px; border-radius: 22px; display:grid; place-items:center; background: var(--soft); flex:none; }
+  .now .phase { font-size: 1.6rem; font-weight: 800; }
+  .now .timer { font-size: 2.2rem; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--red); margin-left:auto; }
+  .next { margin-top: 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding: 14px; border-radius: 16px; background: var(--soft); }
+  .next .label { flex: 1; min-width: 200px; }
+  .next .label b { display:block; font-size: 1.1rem; }
+  .next .btn { font-size: 1.1rem; padding: 14px 22px; }
+
+  /* stepper */
+  ol.steps { list-style:none; padding:0; margin:0; counter-reset: s; }
+  ol.steps li { display:flex; align-items:center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  ol.steps li:last-child { border-bottom: 0; }
+  ol.steps li::before { counter-increment: s; content: counter(s); width: 30px; height: 30px; border-radius: 50%; display:grid; place-items:center; font-weight: 800; font-size:.9rem;
+    background: var(--bg); border: 2px solid var(--line); flex:none; }
+  ol.steps li.done::before { content: "✓"; background: var(--green); color:#fff; border-color: var(--green); }
+  ol.steps li.current::before { background: var(--gold); border-color: var(--gold); color:#3a2600; }
+  ol.steps li.current { font-weight: 700; }
+  ol.steps .what { flex:1; }
+  ol.steps .btn { padding: 8px 14px; min-height: 40px; font-size: .9rem; }
+
+  .stats { display:grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: var(--bg); border-radius: 14px; padding: 12px; text-align:center; }
+  .stat b { display:block; font-size: 1.7rem; line-height: 1.1; }
+  .stat span { font-size: .8rem; color: var(--muted); }
+  .llm-ok { color: var(--green); font-weight: 700; } .llm-bad { color: var(--red); font-weight: 700; }
+  table { width:100%; border-collapse: collapse; font-size:.92rem; }
+  th { text-align:left; color: var(--muted); font-weight:600; font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; }
+  td, th { padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  td button { padding: 6px 10px; min-height: 34px; font-size: .85rem; }
+  .tablewrap { max-height: 460px; overflow:auto; margin-top: 10px; }
+  details summary { cursor:pointer; font-weight: 700; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#323739; color:#fff; padding:12px 18px; border-radius:12px; display:none; z-index:9; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  #toast.err { background: var(--red); }
+
+  /* login */
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .session-none { text-align:center; padding: 30px 20px; margin-bottom: 16px; }
+  .session-bar { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom: 16px; border-left: 6px solid var(--green); }
+  .session-bar .emoji { font-size: 2rem; }
+  [hidden] { display: none !important; }
+  .login { min-height: 100vh; display:grid; place-items:center; background: radial-gradient(120% 80% at 50% 0%, #1d6b4c, #0d3b2c 60%, #08261c); padding: 20px; }
+  .login .box { background: var(--card); border-radius: 24px; padding: 28px; width: 100%; max-width: 380px; text-align:center; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+  .login .box .logo { font-size: 3rem; }
+  .login input { width:100%; padding: 14px; border-radius: 12px; border:1px solid var(--line); background: var(--bg); margin: 14px 0; font-size: 1.05rem; }
+  .login .btn { width: 100%; }
+</style>
+</head>
+<body>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div class="login" id="login">
+  <form class="box" id="loginForm">
+    <div class="logo" aria-hidden="true">🎅</div>
+    <h1 style="margin:6px 0 4px">Host control room</h1>
+    <p class="muted">Enter the host key printed by the server.</p>
+    <label for="key" class="muted" style="display:none">Host key</label>
+    <input id="key" type="password" placeholder="Host key" autocomplete="current-password" aria-label="Host key">
+    <button class="btn red">Enter the workshop</button>
+  </form>
+</div>
+
+<div id="panel" hidden>
+  <header>
+    <div class="in">
+      <h1>🎅 Secret Santa Thanks · Control Room</h1>
+      <div class="links">
+        <a id="screenLink" target="_blank">📺 Open big screen</a>
+        <a id="phoneLink" target="_blank">📱 Phone view</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <!-- SESSION -->
+    <section class="card session-none" id="noSession" hidden aria-labelledby="nsTitle">
+      <div style="font-size:2.6rem" aria-hidden="true">🎄</div>
+      <h2 id="nsTitle" style="font-size:1.4rem;margin:4px 0">Start a game session</h2>
+      <p class="muted" style="margin-top:0">Nobody can join until you start a session. Each session gets its own folder with every conversation logged.</p>
+      <form id="startForm" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+        <label for="sessName" class="sr">Session name</label>
+        <input id="sessName" class="search" style="max-width:360px" maxlength="60" placeholder="Session name, e.g. Christmas Party 2026">
+        <button class="btn green">▶ Start session</button>
+      </form>
+      <div id="pastBox" style="text-align:left;margin-top:22px"></div>
+    </section>
+    <section class="card session-bar" id="sessionBar" hidden>
+      <div class="emoji" aria-hidden="true">🎄</div>
+      <div style="flex:1;min-width:200px"><b id="sbName"></b><div class="muted" id="sbInfo"></div></div>
+      <button class="btn red" id="endBtn">⏹ End session &amp; save</button>
+    </section>
+
+    <div class="grid" id="gameArea">
+      <div>
+        <!-- NOW -->
+        <section class="card" aria-labelledby="nowTitle">
+          <h2 id="nowTitle" class="muted" style="margin-bottom:8px">Right now</h2>
+          <div class="now">
+            <div class="emoji" id="nowEmoji" aria-hidden="true">🎅</div>
+            <div><div class="phase" id="nowPhase">Lobby</div><div class="muted" id="nowDesc"></div></div>
+            <div class="timer" id="nowTimer" aria-live="off"></div>
+          </div>
+          <div class="next">
+            <div class="label"><span class="muted">Next step</span><b id="nextLabel"></b><span class="muted" id="nextHint"></span></div>
+            <span id="nextExtra"></span>
+            <button class="btn green" id="nextBtn">Go ▶</button>
+          </div>
+        </section>
+
+        <!-- AUTO-PILOT -->
+        <section class="card" aria-labelledby="apTitle">
+          <h2 id="apTitle">⏱ Auto-pilot · the 40-minute show</h2>
+          <div id="apIdle">
+            <p class="muted" style="margin-top:-6px">One click runs everything on timers: clue levels 1→2→3, an optional live chat round, Santa's sleigh, final call, the unmasking and the leaderboard. You can pause or skip any step.</p>
+            <ol class="steps" id="apPlan"></ol>
+            <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="apSkipRound"> Skip the live human chat round (saves 3 min)</label>
+            <button class="btn green" id="apStart" style="font-size:1.05rem">▶ Start auto-pilot</button>
+          </div>
+          <div id="apRun" hidden>
+            <ol class="steps" id="apSteps"></ol>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+              <button class="btn gold" id="apPause">⏸ Pause</button>
+              <button class="btn" id="apSkip">⏭ Skip to next step</button>
+              <button class="btn" id="apStop">⏹ Stop auto-pilot</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- RUN OF SHOW -->
+        <section class="card" aria-labelledby="rosTitle">
+          <h2 id="rosTitle">📋 Run of show</h2>
+          <ol class="steps" id="steps"></ol>
+          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <span class="muted">Manual controls:</span>
+            <button class="btn" data-level="1">Clue 1 · vague</button>
+            <button class="btn" data-level="2">Clue 2 · specific</button>
+            <button class="btn" data-level="3">Clue 3 · sharp</button>
+            <button class="btn" id="roundEndBtn">End round now</button>
+            <button class="btn" id="autoBtn">⏯ Reveal auto-play</button>
+          </div>
+        </section>
+
+        <!-- PLAYERS -->
+        <section class="card" aria-labelledby="plTitle">
+          <h2 id="plTitle">👥 Players <span class="muted" id="plCount"></span></h2>
+          <p class="muted" style="margin-top:-6px">Codenames are hidden on purpose, so you can play too.</p>
+          <input class="search" id="plSearch" placeholder="Search players…" aria-label="Search players">
+          <div class="tablewrap"><table><thead><tr><th>Name</th><th>Dossier</th><th>Online</th><th>Met</th><th>Guesses</th><th></th></tr></thead><tbody id="players"></tbody></table></div>
+        </section>
+      </div>
+
+      <div>
+        <section class="card" aria-labelledby="stTitle">
+          <h2 id="stTitle">📊 Live stats</h2>
+          <div class="stats">
+            <div class="stat"><b id="sJoined">0</b><span>joined</span></div>
+            <div class="stat"><b id="sReady">0</b><span>dossiers done</span></div>
+            <div class="stat"><b id="sOnline">0</b><span>online</span></div>
+            <div class="stat"><b id="sConvos">0</b><span>conversations</span></div>
+            <div class="stat"><b id="sActive">0</b><span>talking now</span></div>
+            <div class="stat"><b id="sRounds">0</b><span>rounds played</span></div>
+            <div class="stat"><b id="sAsks">0</b><span>questions asked</span></div>
+            <div class="stat"><b id="sSleighs">0</b><span>sleigh flybys</span></div>
+            <div class="stat"><button class="btn gold" id="sleighBtn" style="width:100%">🛷 Sleigh now</button></div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="aiTitle">
+          <h2 id="aiTitle">🤖 Gemini</h2>
+          <div id="llmStatus"></div>
+          <div class="muted" id="llmStats" style="margin-top:6px"></div>
+          <div class="llm-bad" id="llmErr" style="margin-top:6px;font-size:.85rem;font-weight:500"></div>
+        </section>
+
+        <section class="card" aria-labelledby="tsTitle">
+          <h2 id="tsTitle">🧪 Rehearsal</h2>
+          <p class="muted" style="margin-top:-6px">Test bots wander, chat and guess so you can rehearse. Remove them before the real game.</p>
+          <button class="btn" data-bots="10">+10 bots</button>
+          <button class="btn" data-bots="40">+40 bots</button>
+          <button class="btn" id="botsRemove">Remove bots</button>
+        </section>
+
+        <section class="card">
+          <details>
+            <summary>🏢 Departments &amp; VIP modules</summary>
+            <p class="muted">The tap-to-pick answers on the dossier, one per line. Change them before people fill in dossiers.</p>
+            <label class="muted" for="optDeps">Departments</label>
+            <textarea id="optDeps" style="min-height:110px"></textarea>
+            <label class="muted" for="optMods">VIP modules / expertise</label>
+            <textarea id="optMods" style="min-height:90px"></textarea>
+            <button class="btn green" id="optBtn" style="margin-top:8px">Save lists</button>
+          </details>
+        </section>
+
+        <section class="card">
+          <details>
+            <summary>📝 Attendee roster (optional)</summary>
+            <p class="muted">One name per line. When set, players search and tap their name instead of typing it, which avoids typos in guesses.</p>
+            <textarea id="roster" aria-label="Roster, one name per line"></textarea>
+            <button class="btn green" id="rosterBtn" style="margin-top:8px">Save roster</button>
+          </details>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const socket = io();
+  let st = null, skew = 0, rosterLoaded = false;
+  const toast = (t, err) => { const el = $('toast'); el.textContent = t; el.className = err ? 'err' : ''; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 3500); };
+  socket.on('toast', m => toast(m.text, m.error));
+  const auth = () => socket.emit('host:auth', { key: sessionStorage.getItem('sa_host') || '' });
+  socket.on('connect', () => { if (sessionStorage.getItem('sa_host')) auth(); });
+  $('loginForm').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('sa_host', $('key').value); auth(); };
+  socket.on('host:ok', () => { $('login').hidden = true; $('login').style.display = 'none'; $('panel').hidden = false; });
+  const cmd = (c, args = {}) => socket.emit('host:cmd', { cmd: c, args });
+
+  $('screenLink').href = '/screen'; $('phoneLink').href = '/';
+
+  const PH = {
+    lobby: ['🎅', 'Lobby', 'Players are joining and filling in dossiers.'],
+    village: ['🏘️', 'Village', 'Agents are mingling and dropping clues.'],
+    interrogation: ['🔒', 'Interrogation', 'Players are chatting live in anonymous pairs.'],
+    finalcall: ['⏰', 'Final call', 'Last chance to fix guesses.'],
+    reveal: ['🎭', 'The Unmasking', 'Revealing agents on the big screen.'],
+    results: ['🏆', 'Results', 'Leaderboard and awards are on screen.'],
+  };
+
+  // Run of show: each step knows when it's done and how to run it
+  const STEPS = [
+    { label: 'Open the village (clue level 1)', hint: 'Agents start mingling with vague clues.', run: () => { cmd('clue', { level: 1 }); cmd('village'); }, done: s => s.phase !== 'lobby' },
+    { label: 'Interrogation round 1', hint: 'Random anonymous pairs chat on their phones.', mins: 3, run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 1 || s.round?.n >= 1 || late(s) },
+    { label: 'Raise to clue level 2', hint: 'Clues get more specific.', run: () => cmd('clue', { level: 2 }), done: s => s.clueLevel >= 2 || late(s) },
+    { label: 'Interrogation round 2', mins: 3, hint: 'New random pairs.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 2 || s.round?.n >= 2 || late(s) },
+    { label: 'Raise to clue level 3', hint: 'Sharp clues: hometown, habits, work moments.', run: () => cmd('clue', { level: 3 }), done: s => s.clueLevel >= 3 || late(s) },
+    { label: 'Interrogation round 3', mins: 3, hint: 'Last live round.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 3 || s.round?.n >= 3 || late(s) },
+    { label: 'Final call', mins: 2, hint: 'Countdown, then guesses lock automatically.', run: m => cmd('finalcall', { minutes: m }), done: s => ['finalcall', 'reveal', 'results'].includes(s.phase) },
+    { label: 'Start the Unmasking', hint: 'Turn on auto-play, or press Next for each agent.', run: () => cmd('reveal'), done: s => ['reveal', 'results'].includes(s.phase) },
+    { label: 'Show leaderboard & awards', hint: 'The grand finale 🎆', run: () => cmd('results'), done: s => s.phase === 'results' },
+  ];
+  const late = s => ['finalcall', 'reveal', 'results'].includes(s.phase);
+  const mins = {};
+
+  function currentStep() { return STEPS.findIndex(x => !x.done(st)); }
+
+  function renderSteps() {
+    const cur = currentStep();
+    $('steps').replaceChildren(...STEPS.map((s, i) => {
+      const li = document.createElement('li');
+      li.className = s.done(st) ? 'done' : i === cur ? 'current' : '';
+      const what = document.createElement('div'); what.className = 'what';
+      what.append(s.label); const hint = document.createElement('div'); hint.className = 'muted'; hint.textContent = s.hint; what.append(hint);
+      li.append(what);
+      if (s.mins) {
+        const inp = document.createElement('input'); inp.type = 'number'; inp.min = 0.5; inp.max = 10; inp.step = 0.5;
+        inp.value = mins[i] ?? s.mins; inp.setAttribute('aria-label', `${s.label} minutes`); inp.oninput = () => mins[i] = Number(inp.value);
+        li.append(inp, Object.assign(document.createElement('span'), { className: 'muted', textContent: 'min' }));
+      }
+      const b = document.createElement('button'); b.className = 'btn' + (i === cur ? ' green' : '');
+      b.textContent = s.done(st) ? 'Run again' : 'Run';
+      b.onclick = () => s.run(mins[i] ?? s.mins);
+      li.append(b);
+      return li;
+    }));
+    // next-step panel
+    const roundLive = !!st.round, revealing = st.phase === 'reveal' && st.reveal.index < st.reveal.total - 1;
+    if (roundLive) {
+      $('nextLabel').textContent = `Round ${st.round.n} is live`; $('nextHint').textContent = 'It ends automatically, or end it now.';
+      $('nextBtn').textContent = 'End round ⏹'; $('nextBtn').onclick = () => cmd('round:end'); $('nextBtn').className = 'btn red';
+    } else if (revealing) {
+      $('nextLabel').textContent = `Reveal agent ${st.reveal.index + 2} of ${st.reveal.total}`; $('nextHint').textContent = st.reveal.auto ? 'Auto-play is on.' : 'Or turn on auto-play below.';
+      $('nextBtn').textContent = 'Next agent ▶'; $('nextBtn').onclick = () => cmd('reveal:next'); $('nextBtn').className = 'btn green';
+    } else if (cur >= 0) {
+      const s = STEPS[cur];
+      $('nextLabel').textContent = s.label; $('nextHint').textContent = s.hint + (s.mins ? ` (${mins[cur] ?? s.mins} min)` : '');
+      $('nextBtn').textContent = 'Go ▶'; $('nextBtn').onclick = () => s.run(mins[cur] ?? s.mins); $('nextBtn').className = 'btn green';
+    } else {
+      $('nextLabel').textContent = 'All done — Merry Christmas! 🎄'; $('nextHint').textContent = 'Remember to reset the game after the party to delete dossiers.';
+      $('nextBtn').textContent = '🎉'; $('nextBtn').onclick = null; $('nextBtn').className = 'btn';
+    }
+  }
+
+  document.querySelectorAll('[data-level]').forEach(b => b.onclick = () => cmd('clue', { level: b.dataset.level }));
+  document.querySelectorAll('[data-bots]').forEach(b => b.onclick = () => cmd('bots:add', { n: b.dataset.bots }));
+  $('botsRemove').onclick = () => cmd('bots:remove');
+  $('roundEndBtn').onclick = () => cmd('round:end');
+  $('autoBtn').onclick = () => cmd('reveal:auto');
+  const PLAN = [['Village · clue level 1', 8], ['Village · clue level 2 (work clues)', 8], ['Live human chat round', 3], ['Clue level 3 + 🛷 Santa’s sleigh', 6], ['Final call', 2], ['The Unmasking → leaderboard', 4]];
+  $('apPlan').replaceChildren(...PLAN.map(([l, m]) => Object.assign(document.createElement('li'), { textContent: `${l} · ${m} min` })));
+  $('apStart').onclick = () => cmd('autopilot:start', { skipRound: $('apSkipRound').checked });
+  $('apPause').onclick = () => cmd('autopilot:pause');
+  $('apSkip').onclick = () => cmd('autopilot:skip');
+  $('apStop').onclick = () => { if (confirm('Stop auto-pilot? You will drive the remaining steps by hand.')) cmd('autopilot:stop'); };
+  $('sleighBtn').onclick = () => cmd('sleigh');
+  $('optBtn').onclick = () => { cmd('options', { departments: $('optDeps').value, modules: $('optMods').value }); toast('Lists saved ✓'); };
+  function renderAutopilot(s) {
+    const ap = s.autopilot, on = !!ap?.on;
+    $('apIdle').hidden = on; $('apRun').hidden = !on;
+    $('apStart').disabled = ['reveal', 'results'].includes(s.phase);
+    if (!on) return;
+    $('apPause').textContent = ap.paused ? '▶ Resume' : '⏸ Pause';
+    $('apSteps').replaceChildren(...ap.steps.map((st, i) => {
+      const li = document.createElement('li');
+      li.className = i < ap.step ? 'done' : i === ap.step ? 'current' : '';
+      const left = i === ap.step && ap.stepEndsAt ? Math.max(0, Math.ceil((ap.stepEndsAt - Date.now() - skew) / 1000)) : null;
+      li.textContent = `${st.label}${st.min ? ` · ${st.min} min` : ''}${left !== null ? ` · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left${ap.paused ? ' (paused)' : ''}` : ''}`;
+      return li;
+    }));
+  }
+  $('rosterBtn').onclick = () => { cmd('roster', { text: $('roster').value }); toast('Roster saved ✓'); };
+  $('sessName').value = `Christmas Party ${new Date().getFullYear()}`;
+  $('startForm').onsubmit = e => { e.preventDefault(); cmd('session:start', { name: $('sessName').value }); };
+  $('endBtn').onclick = () => {
+    const c = prompt('End this session?\nScores are computed, the transcript and results are saved, and every phone returns to the welcome screen.\n\nType END to confirm.');
+    if (c && c.trim().toUpperCase() === 'END') cmd('session:end'); else if (c !== null) toast('Not ended: type END to confirm', true);
+  };
+  socket.on('reset', () => location.reload());
+
+  function renderSession(s) {
+    const has = !!s.session;
+    $('noSession').hidden = has; $('sessionBar').hidden = !has; $('gameArea').hidden = !has;
+    if (has) {
+      $('sbName').textContent = s.session.name;
+      $('sbInfo').textContent = `Started ${new Date(s.session.startedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · saving to ${s.dataDir}/sessions/${s.session.id}/`;
+      return;
+    }
+    const box = $('pastBox'); box.replaceChildren();
+    if (!s.sessions.length) return;
+    const h3 = document.createElement('h2'); h3.textContent = '📚 Past sessions'; box.append(h3);
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>Session</th><th>Started</th><th>Players</th><th>Chats</th><th>Winner</th><th></th></tr></thead>';
+    const tb = document.createElement('tbody');
+    for (const x of s.sessions) {
+      const tr = document.createElement('tr');
+      const cells = [x.name, new Date(x.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+        x.players + (x.bots ? ` (+${x.bots} bots)` : ''), (x.agentConversations || 0) + (x.interrogationChats || 0), x.winner || (x.endedAt ? '—' : 'unfinished')];
+      for (const v of cells) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+      const td = document.createElement('td');
+      if (!x.endedAt) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Resume'; b.onclick = () => cmd('session:resume', { id: x.id }); td.append(b); }
+      else td.append(Object.assign(document.createElement('span'), { className: 'muted', textContent: `${s.dataDir}/sessions/${x.id}/` }));
+      tr.append(td); tb.append(tr);
+    }
+    table.append(tb); box.append(table);
+  }
+  $('plSearch').oninput = () => st && renderPlayers();
+
+  function renderPlayers() {
+    const q = $('plSearch').value.trim().toLowerCase();
+    const tb = $('players'); tb.replaceChildren();
+    for (const p of st.players.filter(p => p.name.toLowerCase().includes(q))) {
+      const tr = document.createElement('tr');
+      for (const v of [p.name + (p.bot ? ' 🤖' : ''), p.ready ? '✅' : '⏳ filling in', p.online ? '🟢' : '⚪', p.met, p.guesses]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+      const td = document.createElement('td'); const kb = document.createElement('button'); kb.className = 'btn'; kb.textContent = 'Remove';
+      kb.setAttribute('aria-label', `Remove ${p.name}`);
+      kb.onclick = () => { if (confirm(`Remove ${p.name} from the game?`)) cmd('kick', { nameId: p.nameId }); };
+      td.append(kb); tr.append(td); tb.append(tr);
+    }
+    $('plCount').textContent = `· ${st.players.length}`;
+  }
+
+  socket.on('host:state', s => {
+    st = s; skew = s.now - Date.now();
+    renderSession(s);
+    if (!s.session) return;
+    const [e, name, desc] = PH[s.phase];
+    $('nowEmoji').textContent = e;
+    $('nowPhase').textContent = name + (s.round ? ` · round ${s.round.n}` : '');
+    $('nowDesc').textContent = `${desc}  Clue level ${s.clueLevel}/3.` + (s.phase === 'reveal' ? ` Revealed ${s.reveal.index + 1}/${s.reveal.total}.` : '');
+    $('sJoined').textContent = s.players.length;
+    $('sReady').textContent = s.players.filter(p => p.ready).length;
+    $('sOnline').textContent = s.players.filter(p => p.online).length;
+    $('sConvos').textContent = s.encounters;
+    $('sActive').textContent = s.activeConvos;
+    $('sRounds').textContent = s.roundsPlayed;
+    document.querySelectorAll('[data-level]').forEach(b => b.classList.toggle('on', Number(b.dataset.level) === s.clueLevel));
+    $('autoBtn').classList.toggle('on', s.reveal.auto);
+    $('autoBtn').disabled = s.phase !== 'reveal';
+    $('roundEndBtn').disabled = !s.round;
+    const l = s.llm;
+    $('llmStatus').innerHTML = '';
+    $('llmStatus').append(Object.assign(document.createElement('span'), { className: l.enabled ? 'llm-ok' : 'llm-bad',
+      textContent: l.enabled ? `✅ Connected · ${l.model}` : '⚠️ Offline: using template conversations (set GEMINI_API_KEY)' }));
+    $('llmStats').textContent = `${l.calls} calls · ${l.ok} ok · ${l.failed} failed · ${l.fallback} fallbacks · ${l.inflight} in flight · ${l.queued} queued · avg ${l.avgMs} ms`;
+    $('llmErr').textContent = l.lastError ? 'Last error: ' + l.lastError : '';
+    if (!rosterLoaded) { $('roster').value = s.roster.join('\n'); $('optDeps').value = s.options.departments.join('\n'); $('optMods').value = s.options.modules.join('\n'); rosterLoaded = true; }
+    $('sAsks').textContent = s.asks; $('sSleighs').textContent = s.sleighs;
+    $('sleighBtn').disabled = !['village', 'interrogation', 'finalcall'].includes(s.phase);
+    renderAutopilot(s);
+    if (!$('steps').contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') renderSteps();
+    if (!document.activeElement || !$('players').contains(document.activeElement)) renderPlayers();
+  });
+
+  setInterval(() => {
+    if (!st) return;
+    const end = st.round?.endsAt || (st.phase === 'finalcall' ? st.phaseEndsAt : null);
+    if (!end) { $('nowTimer').textContent = ''; return; }
+    const s = Math.max(0, Math.ceil((end - Date.now() - skew) / 1000));
+    $('nowTimer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 300);
+})();
+</script>
+</body>
+</html>
