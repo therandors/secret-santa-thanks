@@ -299,7 +299,7 @@
         <h3>📜 How to win</h3>
         <ol class="rules">
           <li>Your agent roams the village on the big screen, passing on your clues. Everything it overhears lands in <b>Chats</b>.</li>
-          <li><b>Question agents</b> you've met: a few questions each, refilled at every clue level. They never lie, but they love riddles.</li>
+          <li><b>Send your agent to ask questions</b>: type a question in any agent's chat and your agent asks it for you. A few per agent, refilled at every clue level. Agents never lie, but they love riddles.</li>
           <li>In <b>Suspects</b>, match each agent to a real person. <b>Top 3 scores win!</b> 🥇🥈🥉</li>
           <li><b>+10</b> correct · <b>−3</b> wrong · <b>+3</b> locked early &amp; correct · <b>+1</b> for each person who met you and couldn't unmask you · <b>+2</b> for every thank-you note you send 💌</li>
         </ol>
@@ -355,7 +355,6 @@
   const fmtLeft = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('sa_' + k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem('sa_' + k, JSON.stringify(v)) };
 
-  const ASK_CHIPS = ['Which department?', 'In the Voice Committee?', 'In the Leadership Team?', 'VIP expertise?', 'Give me your best clue!'];
   const STATIONS = { gifts: ['🎁', 'Gift Workshop'], cookies: ['🍪', 'Cookie Bakery'], tree: ['🎄', 'The Great Tree'], snowman: ['⛄', 'Snowman Field'], reindeer: ['🦌', 'Reindeer Stable'] };
   const PHASE = {
     lobby:         { pill: '🎅 Lobby', title: 'Recruiting agents', text: 'Waiting for the host to open the village. Get comfy!' },
@@ -479,7 +478,7 @@
     if (ob.i === 0 || qs[ob.i - 1].level !== q.level) { await obTyping(500); obBot(LEVEL_INTRO[q.level]); }
     await obTyping(650);
     obBot(q.q + (q.own ? '\n(This one is in your own words. Your agent will pass it on almost word for word.)' : ''));
-    const canSkip = q.type === 'text' && !q.own && ob.skips < 2;
+    const canSkip = q.type === 'text' && !q.own && !q.required && ob.skips < 2;
     const skipBtn = canSkip ? [h('button', { type: 'button', onclick: () => answer('') }, `Skip (${2 - ob.skips} left)`)] : [];
     if (q.type === 'text') {
       $('obIn').disabled = false;
@@ -514,7 +513,7 @@
   $('obForm').onsubmit = e => {
     e.preventDefault(); if (ob.done) return;
     const q = me.questions[ob.i]; if (q && q.type !== 'text') return toast('Tap one of the answers above');
-    const v = $('obIn').value; if (!v.trim()) return toast(q?.own ? 'Write a clue about yourself' : 'Type an answer or tap Skip'); answer(v);
+    const v = $('obIn').value; if (!v.trim()) return toast(q?.own ? 'Write a clue about yourself' : q?.required ? 'Please type an answer for this one' : 'Type an answer or tap Skip'); answer(v);
   };
   async function finishOnboarding() {
     ob.done = true;
@@ -579,7 +578,7 @@
   function hqMessages() {
     const list = [
       { text: `Welcome, Agent ${me.codename}! 🎄 Your agent is out in the village. Every chat it has shows up here as its own conversation.` },
-      { text: `❓ Open any agent's chat to QUESTION it. You get ${me.asksPerLevel} questions per agent at each clue level. Agents never lie, but they love riddles.` },
+      { text: `❓ Want to know more about an agent? Open its chat and type a question. Your agent goes over and asks it for you. You get ${me.asksPerLevel} questions per agent at each clue level. Agents never lie, but they love riddles.` },
       { text: '🕵️ Tap Guess in any chat (or open Suspects) to name who is behind that agent. The top 3 scores win! 🥇🥈🥉' },
       { text: `💌 Thank someone! In My agent you can send up to ${me.thanks.max} thank-you notes to coworkers by name, and each one earns you +${me.thanks.points} points. Your agent delivers them anonymously.` },
     ];
@@ -588,6 +587,7 @@
     if (idx >= 1) list.push({ text: `🏘️ The village is open! Clue level is now ${me.clueLevel} of 3.` });
     if (me.clueLevel >= 2 && idx >= 1) list.push({ text: '🟡 Clue level 2: work clues are out. Department, Voice Committee, Leadership. Your questions refilled!' });
     if (me.clueLevel >= 3 && idx >= 1) list.push({ text: '🔴 Clue level 3: VIP expertise and the sharpest clues. Questions refilled again!' });
+    if (me.resultsAt && idx >= 1 && idx < 3) list.push({ text: `🏁 Heads up: results will be revealed at ${new Date(me.resultsAt - skew).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Get your guesses in before then!` });
     if (me.sleighs > 0) list.push({ text: '🛷 Ho ho ho! Santa just flew over the village and dropped you a GOLDEN CLUE. Find it in your chats ✨' });
     if (me.phase === 'interrogation') list.push({ text: '🔒 A live chat round is on. Open the pinned chat at the top!' });
     if (idx >= 2) list.push({ text: '⏰ FINAL CALL — guesses lock when the timer hits zero.' });
@@ -729,7 +729,8 @@
             h('div', { class: 'chip' }, `🧝 Your agent bumped into ${a.codename} and overheard…`));
           content.push(...bubbles(f.lines, { agentChat: true, partnerName: a.codename, partnerColor: a.color }));
         } else if (f.kind === 'ask') {
-          content.push(...bubbles(f.lines, { partnerName: a.codename, partnerColor: a.color }));
+          content.push(h('div', { class: 'chip' }, `🧝 Your agent questioned ${a.codename} for you`));
+          content.push(...bubbles(f.lines, { agentChat: true, partnerName: a.codename, partnerColor: a.color }));
           if (f.pending) content.push(h('div', { class: 'typing', 'aria-label': `${a.codename} is typing` }, h('i'), h('i'), h('i')));
         } else if (f.kind === 'thanks') {
           content.push(h('div', { class: 'chip date' }, `💌 ${fmtTime(f.at)}`),
@@ -752,16 +753,13 @@
           const input = h('input', { id: 'askIn', maxlength: 200, autocomplete: 'off', 'aria-label': `Ask ${a.codename} a question` });
           const send = v => { v = v.trim(); if (!v) return; socket.emit('ask', { agentId: a.agentId, text: v }); input.value = ''; };
           footer.replaceChildren(
-            h('div', { class: 'quick', id: 'askChips' }, ...ASK_CHIPS.map(c => h('button', { type: 'button', onclick: () => send(c) }, c))),
             h('form', { class: 'composer', id: 'askForm', style: 'padding-bottom:6px', onsubmit: e => { e.preventDefault(); send(input.value); } },
               h('div', { class: 'field' }, input), h('button', { class: 'send', id: 'askSend', 'aria-label': 'Ask' }, '➤')),
             h('div', { class: 'guessbar', id: 'guessRow' }));
         }
         const left = a.asksLeft ?? 0, pending = t.files.some(f => f.kind === 'ask' && f.pending);
-        $('askIn').placeholder = left > 0 ? `Ask ${a.codename} anything · ${left} question${left === 1 ? '' : 's'} left` : (me.clueLevel < 3 ? 'No questions left. More unlock at the next clue level' : 'No questions left for this agent');
+        $('askIn').placeholder = pending ? 'Your agent is asking…' : left > 0 ? `Ask a question · ${left} left` : (me.clueLevel < 3 ? 'No questions left. More unlock at the next clue level' : 'No questions left for this agent');
         $('askIn').disabled = left <= 0 || pending; $('askSend').disabled = left <= 0 || pending;
-        $('askChips').classList.toggle('hidden', left <= 0 || pending);
-        for (const b of $('askChips').children) b.disabled = left <= 0 || pending;
         $('guessRow').replaceChildren(
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, g ? `Your guess: ${g}` : `Who is ${a.codename}?`), h('div', { class: 'muted' }, a.locked ? 'Locked in 🔒' : 'Read the clues, ask questions, then make your call.')),
           a.locked ? null : h('button', { class: 'btn red', onclick: () => openSheet(a.agentId) }, g ? 'Change' : 'Guess'));
@@ -919,9 +917,9 @@
   // ================= timers =================
   setInterval(() => {
     if (!me) return;
-    const end = me.round?.endsAt || (me.phase === 'finalcall' ? me.phaseEndsAt : null);
+    const end = me.round?.endsAt || (me.phase === 'finalcall' ? me.phaseEndsAt : null) || (editable() ? me.resultsAt : null);
     const left = end ? end - (Date.now() + skew) : null;
-    $('mainTimer').textContent = left !== null ? '⏱ ' + fmtLeft(left) : '';
+    $('mainTimer').textContent = left !== null ? (end === me.resultsAt ? '🏁 ' : '⏱ ') + fmtLeft(left) : '';
     if (openThread === 'live' && me.round) $('thSub').textContent = `online · ends in ${fmtLeft(me.round.endsAt - (Date.now() + skew))}`;
   }, 250);
 })();

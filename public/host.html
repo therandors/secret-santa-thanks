@@ -80,6 +80,20 @@
 
   /* login */
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .finish { border-left: 6px solid var(--gold); }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: grid; place-items: center; padding: 20px; }
+  .modal-box { background: var(--card); border-radius: 20px; padding: 22px; width: min(980px, 100%); max-height: 88vh; overflow: auto; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .aw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .aw { display: flex; gap: 10px; align-items: center; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+  .aw > span { font-size: 1.8rem; }
+  tr.top td { background: var(--soft); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .fn-row { display:flex; gap: 14px; align-items:flex-start; flex-wrap: wrap; padding: 12px 0; border-top: 1px dashed var(--line); }
+  .fn-label { min-width: 170px; flex: 0 0 190px; }
+  .fn-actions { flex: 1; display:flex; gap: 8px; flex-wrap: wrap; align-items:center; }
+  .fn-actions .btn { margin: 0; }
+  .fn-at { display:inline-flex; gap:6px; align-items:center; }
+  .fn-at input[type=time] { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font: inherit; color: inherit; }
   .session-none { text-align:center; padding: 30px 20px; margin-bottom: 16px; }
   .session-bar { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom: 16px; border-left: 6px solid var(--green); }
   .session-bar .emoji { font-size: 2rem; }
@@ -93,6 +107,9 @@
 </head>
 <body>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="resModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Past session results">
+  <div class="modal-box"><button class="btn" id="resModalClose" style="float:right">✕ Close</button><div id="resModalBody"></div></div>
+</div>
 
 <div class="login" id="login">
   <form class="box" id="loginForm">
@@ -171,6 +188,30 @@
           </div>
         </section>
 
+        <!-- FINISH -->
+        <section class="card finish" aria-labelledby="fnTitle">
+          <h2 id="fnTitle">🏁 Finish the game</h2>
+          <p class="muted" style="margin-top:-6px">Wrap up any time, right now or at a set clock time. Guesses lock automatically when results start.</p>
+
+          <div class="fn-row">
+            <div class="fn-label"><b>🏆 Show results</b><div class="muted" id="resStatus">Not scheduled</div></div>
+            <div class="fn-actions">
+              <button class="btn gold" id="resNow">🎭 Unmask + leaderboard now</button>
+              <button class="btn" id="resNowSkip">🏆 Leaderboard now (skip unmasking)</button>
+              <span class="fn-at"><label for="resAt">or at</label> <input type="time" id="resAt"> <button class="btn" id="resSet">Set</button> <button class="btn" id="resClear" hidden>Clear</button></span>
+            </div>
+          </div>
+
+          <div class="fn-row">
+            <div class="fn-label"><b>⏹ End the game</b><div class="muted" id="endStatus">Not scheduled</div></div>
+            <div class="fn-actions">
+              <button class="btn red" id="endNow">⏹ End game now</button>
+              <span class="fn-at"><label for="endAt">or at</label> <input type="time" id="endAt"> <button class="btn" id="endSet">Set</button> <button class="btn" id="endClear" hidden>Clear</button></span>
+            </div>
+          </div>
+          <p class="muted" style="margin-bottom:0">Ending saves the transcript and results to the session folder and sends every phone back to the welcome screen. Show results first, so people can see them!</p>
+        </section>
+
         <!-- RUN OF SHOW -->
         <section class="card" aria-labelledby="rosTitle">
           <h2 id="rosTitle">📋 Run of show</h2>
@@ -225,17 +266,6 @@
           <button class="btn" id="botsRemove">Remove bots</button>
         </section>
 
-        <section class="card">
-          <details>
-            <summary>🏢 Departments &amp; VIP modules</summary>
-            <p class="muted">The tap-to-pick answers on the dossier, one per line. Change them before people fill in dossiers.</p>
-            <label class="muted" for="optDeps">Departments</label>
-            <textarea id="optDeps" style="min-height:110px"></textarea>
-            <label class="muted" for="optMods">VIP modules / expertise</label>
-            <textarea id="optMods" style="min-height:90px"></textarea>
-            <button class="btn green" id="optBtn" style="margin-top:8px">Save lists</button>
-          </details>
-        </section>
 
         <section class="card">
           <details>
@@ -342,7 +372,6 @@
   $('apSkip').onclick = () => cmd('autopilot:skip');
   $('apStop').onclick = () => { if (confirm('Stop auto-pilot? You will drive the remaining steps by hand.')) cmd('autopilot:stop'); };
   $('sleighBtn').onclick = () => cmd('sleigh');
-  $('optBtn').onclick = () => { cmd('options', { departments: $('optDeps').value, modules: $('optMods').value }); toast('Lists saved ✓'); };
   function renderAutopilot(s) {
     const ap = s.autopilot, on = !!ap?.on;
     $('apIdle').hidden = on; $('apRun').hidden = !on;
@@ -360,11 +389,69 @@
   $('rosterBtn').onclick = () => { cmd('roster', { text: $('roster').value }); toast('Roster saved ✓'); };
   $('sessName').value = `Christmas Party ${new Date().getFullYear()}`;
   $('startForm').onsubmit = e => { e.preventDefault(); cmd('session:start', { name: $('sessName').value }); };
+  // ----- 🏁 finish controls -----
+  const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const leftTxt = ms => { const s = Math.max(0, Math.round((ms - Date.now() - skew) / 1000)); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function timeToday(v) {               // "20:30" → epoch ms today (server clock)
+    if (!v) return null;
+    const [hh, mm] = v.split(':').map(Number), d = new Date(); d.setHours(hh, mm, 0, 0);
+    return d.getTime() + skew;
+  }
+  function setSchedule(which, inputId) {
+    const at = timeToday($(inputId).value);
+    if (!at) return toast('Pick a time first', true);
+    if (at <= Date.now() + skew + 30000) return toast('Pick a time later today', true);
+    cmd('schedule', { [which]: at }); toast(`Scheduled for ${clock(at - skew)} ✓`);
+  }
+  $('resNow').onclick = () => { if (confirm('Lock all guesses and start the unmasking now? The leaderboard follows automatically.')) cmd('results:now', { skipUnmasking: false }); };
+  $('resNowSkip').onclick = () => { if (confirm('Lock all guesses and jump straight to the leaderboard (no unmasking)?')) cmd('results:now', { skipUnmasking: true }); };
+  $('resSet').onclick = () => setSchedule('resultsAt', 'resAt');
+  $('resClear').onclick = () => cmd('schedule', { resultsAt: null });
+  $('endSet').onclick = () => setSchedule('endAt', 'endAt');
+  $('endClear').onclick = () => cmd('schedule', { endAt: null });
+  $('endNow').onclick = () => $('endBtn').click();
+  function renderFinish(s) {
+    const sc = s.schedule || {}, over = ['reveal', 'results'].includes(s.phase);
+    $('resStatus').textContent = s.phase === 'results' ? '✅ Leaderboard is showing' : s.phase === 'reveal' ? '🎭 Unmasking in progress' :
+      sc.resultsAt ? `⏰ Scheduled for ${clock(sc.resultsAt - skew)} · in ${leftTxt(sc.resultsAt)}` : 'Not scheduled';
+    $('endStatus').textContent = sc.endAt ? `⏰ Game ends at ${clock(sc.endAt - skew)} · in ${leftTxt(sc.endAt)}` : 'Not scheduled';
+    $('resNow').disabled = $('resNowSkip').disabled = s.phase === 'results';
+    $('resSet').disabled = over; $('resClear').hidden = !sc.resultsAt; $('endClear').hidden = !sc.endAt;
+  }
+  setInterval(() => { if (st?.session) renderFinish(st); }, 1000);
+
   $('endBtn').onclick = () => {
     const c = prompt('End this session?\nScores are computed, the transcript and results are saved, and every phone returns to the welcome screen.\n\nType END to confirm.');
     if (c && c.trim().toUpperCase() === 'END') cmd('session:end'); else if (c !== null) toast('Not ended: type END to confirm', true);
   };
   socket.on('reset', () => location.reload());
+
+  // ----- 📚 past results viewer -----
+  let pendingView = null;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  socket.on('host:results', d => {
+    if (pendingView === 'transcript') {
+      if (!d.transcript) return toast('No transcript saved for that session', true);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([d.transcript], { type: 'text/markdown' }));
+      a.download = `${d.meta.id}-transcript.md`; a.click(); URL.revokeObjectURL(a.href);
+      return;
+    }
+    const r = d.results, m = d.meta;
+    const when = new Date(m.startedAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    $('resModalBody').innerHTML = `
+      <h2 style="margin:0 0 2px">🏆 ${esc(m.name)}</h2>
+      <p class="muted" style="margin:0 0 14px">${esc(when)} · ${m.players} players${m.bots ? ` + ${m.bots} bots` : ''} · ${(m.agentConversations || 0)} agent chats · saved in ${esc(d.folder)}</p>
+      <div class="aw-grid">${(r.awards || []).map(a => `<div class="aw"><span>${esc(a.emoji)}</span><div><b>${esc(a.title)}</b><div>${a.who.map(esc).join(' &amp; ')}</div><small class="muted">${esc(a.text)}</small></div></div>`).join('')}</div>
+      <table style="margin-top:14px"><thead><tr><th>#</th><th>Player</th><th>Elf</th><th>Score</th><th>✔</th><th>✖</th><th>🥷</th><th>💌</th><th>Unmasked by</th></tr></thead><tbody>
+      ${r.leaderboard.map(x => `<tr${x.rank <= 3 ? ' class="top"' : ''}><td>${x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</td><td><b>${esc(x.realName)}</b></td><td><span class="dot" style="background:${esc(x.color)}"></span>${esc(x.codename)}</td><td><b>${x.score}</b></td><td>${x.correct}</td><td>${x.wrong}</td><td>${x.stealth}</td><td>${x.thanks ?? 0}</td><td>${x.identifiedBy}/${x.metBy}</td></tr>`).join('')}
+      </tbody></table>`;
+    $('resModal').hidden = false;
+    $('resModalClose').focus();
+  });
+  $('resModalClose').onclick = () => { $('resModal').hidden = true; };
+  $('resModal').onclick = e => { if (e.target === $('resModal')) $('resModal').hidden = true; };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('resModal').hidden = true; });
 
   function renderSession(s) {
     const has = !!s.session;
@@ -387,7 +474,14 @@
       for (const v of cells) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
       const td = document.createElement('td');
       if (!x.endedAt) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Resume'; b.onclick = () => cmd('session:resume', { id: x.id }); td.append(b); }
-      else td.append(Object.assign(document.createElement('span'), { className: 'muted', textContent: `${s.dataDir}/sessions/${x.id}/` }));
+      else {
+        const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = fn; return b; };
+        td.style.whiteSpace = 'nowrap';
+        td.append(
+          mk('📊 Results', '', () => { pendingView = 'view'; cmd('session:results', { id: x.id }); }),
+          s.replaying === x.id ? mk('⏹ Stop big screen', 'red', () => cmd('session:screen', { id: null })) : mk('📺 Big screen', '', () => cmd('session:screen', { id: x.id })),
+          mk('⬇️ Transcript', '', () => { pendingView = 'transcript'; cmd('session:results', { id: x.id }); }));
+      }
       tr.append(td); tb.append(tr);
     }
     table.append(tb); box.append(table);
@@ -432,10 +526,11 @@
       textContent: l.enabled ? `✅ Connected · ${l.model}` : '⚠️ Offline: using template conversations (set GEMINI_API_KEY)' }));
     $('llmStats').textContent = `${l.calls} calls · ${l.ok} ok · ${l.failed} failed · ${l.fallback} fallbacks · ${l.inflight} in flight · ${l.queued} queued · avg ${l.avgMs} ms`;
     $('llmErr').textContent = l.lastError ? 'Last error: ' + l.lastError : '';
-    if (!rosterLoaded) { $('roster').value = s.roster.join('\n'); $('optDeps').value = s.options.departments.join('\n'); $('optMods').value = s.options.modules.join('\n'); rosterLoaded = true; }
+    if (!rosterLoaded) { $('roster').value = s.roster.join('\n'); rosterLoaded = true; }
     $('sAsks').textContent = s.asks; $('sSleighs').textContent = s.sleighs;
     $('sleighBtn').disabled = !['village', 'interrogation', 'finalcall'].includes(s.phase);
     renderAutopilot(s);
+    renderFinish(s);
     if (!$('steps').contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') renderSteps();
     if (!document.activeElement || !$('players').contains(document.activeElement)) renderPlayers();
   });

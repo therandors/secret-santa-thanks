@@ -1,7 +1,8 @@
 // Static game content: dossier questions, codenames, stations, test-bot data.
 
 // level   = which clue level unlocks this fact (1 vague → 3 sharp).
-// type    = text | choice | yesno | multi   (choice/multi read their options from the session's option lists)
+// type    = text | yesno   (choice/multi are still supported by the code but unused)
+// required = must be answered (text questions are otherwise skippable, up to 2)
 // own     = a clue the player writes about themselves; agents deliver it almost word for word
 // clue(a) = plain-English phrasing used by clue cards, golden clues and the offline fallback.
 export const QUESTIONS = [
@@ -15,7 +16,7 @@ export const QUESTIONS = [
   { id: 'clue1', level: 1, type: 'text', own: true, q: '✍️ Write an EASY clue about yourself', ph: 'I am the first one in the office every morning',
     clue: a => `says: "${a}"` },
   // ---- level 2 · work, broad ----
-  { id: 'department', level: 2, type: 'choice', options: 'departments', q: 'Which department are you representing?',
+  { id: 'department', level: 2, type: 'text', required: true, q: 'Which department are you representing?', ph: 'QA',
     clue: a => `works in ${a}` },
   { id: 'voice', level: 2, type: 'yesno', q: 'Are you in the Voice Committee?',
     clue: a => (a === 'Yes' ? 'is in the Voice Committee' : 'is not in the Voice Committee') },
@@ -24,7 +25,7 @@ export const QUESTIONS = [
   { id: 'clue2', level: 2, type: 'text', own: true, q: '✍️ Write a MEDIUM clue about yourself', ph: 'My desk has more plants than the lobby',
     clue: a => `says: "${a}"` },
   // ---- level 3 · sharp ----
-  { id: 'expertise', level: 3, type: 'multi', options: 'modules', q: 'Your VIP expertise (pick all that apply)',
+  { id: 'expertise', level: 3, type: 'text', required: true, q: 'Your VIP expertise: which modules do you know best?', ph: 'Payroll, Utility Billing',
     clue: a => `is the go-to person for ${a} in VIP` },
   { id: 'known', level: 3, type: 'text', q: 'Something coworkers know you for (habit, catchphrase, desk item…)', ph: 'Always carrying a giant water bottle',
     clue: a => `is known at work for: ${a}` },
@@ -74,6 +75,8 @@ const BOT_ANSWERS = {
   vibe: ['calm, nerdy, kind', 'loud, fun, hungry', 'curious, sleepy, loyal', 'chaotic good, caffeinated', 'quiet, sharp, funny'],
   food: ['Mac and cheese', 'Tacos', 'Pizza', 'BBQ ribs', 'Cheeseburgers', 'Buffalo wings', 'Pancakes', 'Clam chowder'],
   christmas: ['Home Alone every year', 'Baking Christmas cookies', 'Ugly sweater parties', 'Decorating the tree with my kids', 'Elf, every single year', 'Mariah Carey on repeat'],
+  department: ['Dev', 'QA', 'Dev Support', 'Support', 'IT', 'Product'],
+  expertise: ['Payroll', 'Accounting', 'Utility Billing', 'Payroll and Accounting', 'Utility Billing reports'],
   clue1: ['I am always the first one in the office', 'I never skip the coffee run', 'My laptop is covered in stickers', 'I take the stairs, always'],
   known: ['Always has snacks at the desk', 'Says "let\'s take this offline"', 'Giant headphones', 'Never misses standup jokes', 'Plants all over the desk'],
   clue2: ['I have a bug named after me', 'I sit right next to the coffee machine', 'I organized the last team outing', 'My Slack status is always a song'],

@@ -1825,7 +1825,7 @@
   // ---------------------------------------------------------------- HUD / DOM
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let skew = 0, game = null, shownCount = -1, lastTimerTxt = '';
-  const PHASE_TITLE = { closed: 'Standing By', lobby: 'Recruitment', village: 'Village Life', interrogation: 'Interrogation', finalcall: 'Final Call', reveal: 'The Unmasking', results: 'Mission Debrief' };
+  const PHASE_TITLE = { closed: 'Standing By', lobby: 'Recruitment', village: 'Village Life', interrogation: 'Interrogation', finalcall: 'Final Call', reveal: 'The Unmasking', results: 'Santa’s Results' };
   const CLUE_TXT = { 1: 'Vague whispers…', 2: 'Things are getting specific…', 3: 'Dead giveaways — trust no one!' };
 
   function joinUrl(st) { return ((st && st.publicUrl) || location.origin).replace(/\/+$/, '') + '/'; }
@@ -1846,6 +1846,7 @@
     let ends = null;
     if (game.round && game.round.endsAt) ends = game.round.endsAt;
     else if (game.phaseEndsAt && ['finalcall', 'village'].includes(game.phase)) ends = game.phaseEndsAt;
+    else if (game.resultsAt && ['village', 'interrogation'].includes(game.phase)) { ends = game.resultsAt; if ($('timerLbl').textContent !== 'RESULTS IN') $('timerLbl').textContent = 'RESULTS IN'; }
     const tm = $('timer');
     if (ends) {
       const left = Math.max(0, ends - (Date.now() + skew));
@@ -1909,6 +1910,21 @@
     }
   }
 
+  const AW_PER_PAGE = 4;
+  function showAwardPage(first) {
+    const aw = $('awards'); aw.innerHTML = '';
+    const pages = Math.ceil(rs.awards.length / AW_PER_PAGE);
+    rs.awards.slice(rs.page * AW_PER_PAGE, rs.page * AW_PER_PAGE + AW_PER_PAGE).forEach((a, i) => {
+      const d = document.createElement('div');
+      d.className = 'award'; d.style.animationDelay = (first ? 3.2 + i * 0.9 : i * 0.18) + 's';
+      d.innerHTML = `<div class="aw-emoji">${esc(a.emoji)}</div><div class="aw-body"><div class="aw-title">${esc(a.title)}</div><div class="aw-who">${a.who.map(esc).join(' &amp; ')}</div><div class="aw-text">${esc(a.text)}</div></div>`;
+      aw.appendChild(d);
+    });
+    let dots = $('awDots');
+    if (!dots) { dots = document.createElement('div'); dots.id = 'awDots'; $('results').appendChild(dots); }
+    dots.innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<i class="${i === rs.page ? 'on' : ''}"></i>`).join('') : '';
+  }
+
   function buildResults(st) {
     const res = st.results; if (!res) return;
     const key = JSON.stringify(res.leaderboard.map(r => [r.agentId, r.score])) + res.awards.length;
@@ -1931,13 +1947,13 @@
       ElfArt.draw(g, 44, 50 + 43.5 * 1.9, { color: r.color, seed: r.agentId, scale: 1.9, t: 0.5, state: 'idle', shadow: false });
       g.restore();
     });
-    const aw = $('awards'); aw.innerHTML = '';
-    res.awards.forEach((a, i) => {
-      const d = document.createElement('div');
-      d.className = 'award'; d.style.animationDelay = (3.2 + i * 0.9) + 's';
-      d.innerHTML = `<div class="aw-emoji">${esc(a.emoji)}</div><div class="aw-body"><div class="aw-title">${esc(a.title)}</div><div class="aw-who">${a.who.map(esc).join(' &amp; ')}</div><div class="aw-text">${esc(a.text)}</div></div>`;
-      aw.appendChild(d);
-    });
+    // awards: the podium already celebrates the top 3, so the cards show the other awards,
+    // 4 at a time (2 rows fit under the podium), flipping to the next set every few seconds
+    rs.awards = res.awards.filter(a => !a.winner);
+    rs.page = 0;
+    clearInterval(rs.timer);
+    showAwardPage(true);
+    if (rs.awards.length > AW_PER_PAGE) rs.timer = setInterval(() => { rs.page = (rs.page + 1) % Math.ceil(rs.awards.length / AW_PER_PAGE); showAwardPage(false); }, 7000);
     const labels = $('podLabels'); labels.innerHTML = '';
     rs.podium.forEach((r, i) => {
       const P = POD[i];

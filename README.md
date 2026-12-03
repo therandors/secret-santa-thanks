@@ -18,12 +18,11 @@ A Christmas party detective game for about 50 coworkers.
 ## How the game works
 1. **Dossier.** Each player answers 12 questions on their phone, ideally before the party:
    - **Personal:** 3 words about yourself, food, and a favorite 🎄 Christmas tradition.
-   - **Work:** department, Voice Committee (yes/no), Leadership Team (yes/no), and VIP expertise (Payroll, Accounting, Utility Billing…).
+   - **Work:** department (typed), Voice Committee (Yes/No buttons), Leadership Team (Yes/No buttons), and VIP expertise (typed, e.g. "Payroll, Utility Billing").
    - **Warm:** a 🦃 coworker or moment you're thankful for, and something coworkers know you for.
    - **Self-written:** three clues about yourself (easy, medium and hard), which the agents pass on almost word for word.
-   - The host can edit the department and module lists in `/host`.
 2. **The village.** On the big screen, agents chat and drop clues. Vague clues come first, work clues at level 2, and the sharpest at level 3.
-3. **Question the agents.** In any agent's chat, a player can ask up to 3 questions per agent, and the quota refills at each clue level. Agents (Gemini) never lie and never reveal a name, but they love riddles.
+3. **Send your agent to ask questions.** In any agent's chat, a player types a question and their own agent asks the other agent for them, up to 3 per agent, refilled at each clue level. Agents (Gemini) never lie and never reveal a name, but they love riddles.
 4. **🛷 Santa's sleigh** flies by once and gives every player a golden clue about an agent they've met.
 5. **💌 Thank-you notes.** Each player can thank up to 5 coworkers by name (+2 points each), for example "Thanks for staying late to fix my payroll export!".
    - The note arrives from the sender's anonymous agent, so the recipient has to remember who they helped. The sender becomes one of their suspects.
@@ -63,6 +62,13 @@ In `/host`, **⏱ Auto-pilot** runs everything on timers. You can pause, skip or
 
 Add 2–3 minutes at the start for the briefing and late joins. **Open the session a day early** so everyone fills in their dossier at their desk.
 
+## Finishing the game
+The **🏁 Finish the game** card in `/host` lets you wrap up at any moment, or at a set clock time:
+- **🎭 Unmask + leaderboard now:** locks all guesses, unmasks everyone on the big screen, then shows the leaderboard automatically.
+- **🏆 Leaderboard now:** locks guesses and skips straight to the leaderboard.
+- **Show results at [time]:** does the same thing automatically at that time. Players see a countdown on the big screen ("RESULTS IN") and on their phones.
+- **⏹ End game now / at [time]:** ends the session, saves the transcript and results, and returns every phone to the welcome screen. Schedule it a few minutes after the results.
+
 ## Sessions
 Nothing happens until the host starts a **session** in `/host`. Until then, phones show "Waiting for the host" and the big screen shows "Standing by". When a session starts, waiting phones refresh by themselves into the join screen.
 
@@ -78,6 +84,8 @@ data/
     transcript.md        readable transcript of everything + results (written at the end)
     results.json         final leaderboard & awards (written at the end)
 ```
+**Past sessions** are listed in `/host` while no game is running. Each finished one has **📊 Results** (full leaderboard, awards and the codename ↔ name reveal), **📺 Big screen** (replays its podium, leaderboard and awards on the projector, with a ⏹ Stop button) and **⬇️ Transcript** (downloads `transcript.md`).
+
 **End session & save** computes scores, writes the transcript and results, and sends every phone back to the welcome screen. Unfinished sessions (for example after a crash) can be resumed from the past-sessions list in `/host`.
 
 ## Run locally

@@ -16,7 +16,13 @@ const HOST_KEY = process.env.HOST_KEY || crypto.randomBytes(4).toString('hex');
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MAX_CONVOS = Number(process.env.MAX_CONVOS || 10);  // simultaneous agent conversations
-const MAX_MEETS_PER_PAIR = 2;
+// How often the same two elves may chat, and how hard elves look for company, both scale with
+// the number of players: big games mix naturally, small games need help or the village goes quiet.
+const PAIR_GAP_MS = 40000;                                    // same pair can't chat again for 40 s
+const activeAgents = () => Object.values(sim).filter(s => game.players[s.pid]).length;
+const maxMeetsPerPair = () => Math.max(2, Math.ceil(24 / Math.max(1, activeAgents())));   // 3 players → 8, 12 → 2
+const seekChance = () => Math.min(0.9, Math.max(0.25, 1.2 - activeAgents() / 20));        // 3 → 0.9, 20+ → 0.25
+const pairFree = (a, b, t) => { const f = game.friendships[pairKey(a, b)]; return !f || (f.meets < maxMeetsPerPair() && t - (f.lastAt || 0) > PAIR_GAP_MS); };
 const LINE_MS = 3200;                                       // how long each speech bubble stays up
 const W = 1600, H = 900;
 const SCORE = { correct: 10, wrong: -3, early: 3, stealth: 1, thanks: 2 };   // thanks = per delivered thank-you note
@@ -55,6 +61,8 @@ function freshGame(session = null) {
     reveal: { order: [], index: -1, auto: false },
     options: structuredClone(DEFAULT_OPTIONS),   // dropdown lists (departments, VIP modules), editable by the host
     autopilot: null,         // { on, step, stepEndsAt, paused } when the host runs the timed show
+    schedule: { resultsAt: null, endAt: null },   // host can schedule "show results" and "end game" for a clock time
+    revealToResults: false,  // after the unmasking finishes, go straight to the leaderboard
     sleighs: 0,
     results: null,
   };
@@ -199,8 +207,18 @@ function ensureSim(p) {
 }
 
 function sendToStation(s, t) {
-  let st;
-  do { st = Math.floor(Math.random() * STATIONS.length); } while (st === s.st && STATIONS.length > 1);
+  let st = -1;
+  // seek company: head to the station of a free elf we can still chat with (strongest in small games)
+  if (Math.random() < seekChance()) {
+    const mates = Object.values(sim).filter(o => o !== s && game.players[o.pid] && o.st >= 0 && ['work', 'walk'].includes(o.state) && pairFree(s.pid, o.pid, t));
+    if (mates.length) {
+      mates.sort((a, b) => (game.friendships[pairKey(s.pid, a.pid)]?.meets || 0) - (game.friendships[pairKey(s.pid, b.pid)]?.meets || 0) || Math.random() - 0.5);
+      st = mates[0].st;
+      // the friend lingers at its station a little longer so we arrive before it leaves
+      if (mates[0].state === 'work') mates[0].until = Math.max(mates[0].until, t + 14000);
+    }
+  }
+  if (st < 0) do { st = Math.floor(Math.random() * STATIONS.length); } while (st === s.st && STATIONS.length > 1);
   const ang = rand(0, Math.PI * 2), r = rand(45, 115);
   s.st = st;
   s.tx = STATIONS[st].x + Math.cos(ang) * r * 1.3;
@@ -271,13 +289,13 @@ function simTick(dt) {
 function tryMeetings(t) {
   if (activeConvos.size >= MAX_CONVOS) return;
   STATIONS.forEach((station, idx) => {
-    if (activeConvos.size >= MAX_CONVOS || Math.random() > 0.12) return;
+    if (activeConvos.size >= MAX_CONVOS || Math.random() > (activeAgents() < 20 ? 0.6 : 0.12)) return;
     const cands = Object.values(sim).filter(s => s.state === 'work' && s.st === idx && t > s.cooldown && game.players[s.pid]);
     if (cands.length < 2) return;
     let best = null, bestScore = Infinity;
     for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) {
+      if (!pairFree(cands[i].pid, cands[j].pid, t)) continue;
       const meets = game.friendships[pairKey(cands[i].pid, cands[j].pid)]?.meets || 0;
-      if (meets >= MAX_MEETS_PER_PAIR) continue;
       const score = meets + Math.random() * 0.5;
       if (score < bestScore) { bestScore = score; best = [cands[i], cands[j]]; }
     }
@@ -311,6 +329,7 @@ async function startConvo(sa, sb, station) {
   game.friendships[fk] ??= { score: 0, meets: 0 };
   game.friendships[fk].score += res.compatibility;
   game.friendships[fk].meets++;
+  game.friendships[fk].lastAt = now();
   game.encounters.push({ eid: rid(4), kind: 'agent', a: pa.pid, b: pb.pid, station: station.id, lines, compat: res.compatibility, at: now(), level: game.clueLevel });
   logEvent('agent_conversation', { station: station.name, clueLevel: game.clueLevel, source: res.source, compatibility: res.compatibility,
     a: who(pa), b: who(pb), revealed: { a: res.revealed_a, b: res.revealed_b },
@@ -423,7 +442,9 @@ function botGuesses() {
     for (const target of Object.keys(p.met)) {
       if (p.guesses[target] || Math.random() < 0.3 || !game.players[target]) continue;
       const suspect = Math.random() < 0.45 ? target : names[Math.floor(Math.random() * names.length)]?.pid;
-      if (suspect) p.guesses[target] = { suspectPid: suspect, locked: false, early: false };
+      // like real players, bots lock some guesses (feeds the Rudolph award in rehearsals)
+      const lock = Math.random() < 0.35;
+      if (suspect) p.guesses[target] = { suspectPid: suspect, locked: lock, early: false, lockedAt: lock ? now() - Math.random() * 600000 : undefined };
     }
   }
 }
@@ -588,6 +609,41 @@ function autopilotTick(t) {
 }
 
 // ======================================================================
+// 🏁 Finishing the game: results now / at a set time, end the game now / at a set time
+// ======================================================================
+function showResultsNow(skipUnmasking) {
+  if (game.phase === 'results') return null;
+  if (!ready().length) return 'Nobody has played yet';
+  if (game.autopilot) game.autopilot.on = false;
+  if (game.phase !== 'reveal') { startReveal(); logEvent('phase', { from: 'game', to: 'reveal' }); }
+  if (skipUnmasking) {
+    setRevealAuto(false);
+    game.phase = 'results';
+    logEvent('phase', { from: 'reveal', to: 'results' });
+  } else {
+    game.revealToResults = true;                 // unmask everyone automatically, then the leaderboard
+    setRevealAuto(true);
+  }
+  dirty = true; touchAll();
+  return null;
+}
+function scheduleTick(t) {
+  const sc = game.schedule;
+  if (!game.session || !sc) return;
+  if (sc.resultsAt && t >= sc.resultsAt) {
+    sc.resultsAt = null;
+    logEvent('scheduled', { what: 'results' });
+    showResultsNow(false);
+  }
+  if (sc.endAt && t >= sc.endAt) {
+    sc.endAt = null;
+    logEvent('scheduled', { what: 'end' });
+    sessionCommand('session:end', {});
+    io.to('host').emit('host:state', hostSnapshot());
+  }
+}
+
+// ======================================================================
 // Snapshots sent to clients
 // ======================================================================
 function agentCard(p) { return { agentId: p.agentId, codename: p.codename, color: p.color }; }
@@ -640,9 +696,9 @@ function meSnapshot(p) {
   return {
     realName: p.realName, codename: p.codename, color: p.color, agentId: p.agentId,
     dossierDone: p.dossierDone, dossier: p.dossier, whisper: p.whisper,
-    questions: QUESTIONS.map(q => ({ id: q.id, q: q.q, ph: q.ph, level: q.level, type: q.type, own: !!q.own,
+    questions: QUESTIONS.map(q => ({ id: q.id, q: q.q, ph: q.ph, level: q.level, type: q.type, own: !!q.own, required: !!q.required,
       options: q.type === 'yesno' ? YESNO : q.options ? game.options[q.options] : undefined })),
-    asksPerLevel: ASKS_PER_LEVEL, sleighs: game.sleighs,
+    asksPerLevel: ASKS_PER_LEVEL, sleighs: game.sleighs, resultsAt: game.schedule?.resultsAt || null,
     thanks: { max: THANKS_MAX, points: SCORE.thanks, sent: game.encounters.filter(e => e.kind === 'thanks' && e.from === p.pid)
       .map(e => ({ toName: game.players[e.to]?.realName || '(left the game)', text: e.text, delivered: e.delivered })) },
     phase: game.phase, clueLevel: game.clueLevel, phaseEndsAt: game.phaseEndsAt, now: now(),
@@ -669,7 +725,7 @@ function screenSnapshot() {
     round: game.round && { n: game.round.n, endsAt: game.round.endsAt, rooms: Object.keys(game.round.rooms).length },
     agents: ready().map(agentCard), joined: players().length, ready: ready().length,
     stations: STATIONS, friendships: fr, conversations: game.encounters.filter(e => e.kind === 'agent').length,
-    publicUrl: PUBLIC_URL, session: game.session && { name: game.session.name },
+    publicUrl: PUBLIC_URL, session: game.session && { name: game.session.name }, resultsAt: game.schedule?.resultsAt || null,
   };
   if (game.phase === 'reveal') {
     out.reveal = { index: game.reveal.index, total: game.reveal.order.length, auto: game.reveal.auto,
@@ -678,13 +734,24 @@ function screenSnapshot() {
   if (game.phase === 'results' && game.results) {
     out.results = { leaderboard: game.results.leaderboard.slice(0, 12).map(r => ({ ...r, pid: undefined })), awards: game.results.awards };
   }
+  if (!game.session && screenReplay) {
+    out.phase = 'results';
+    out.session = { name: screenReplay.name };
+    out.joined = out.ready = screenReplay.results.leaderboard.length;
+    out.agents = screenReplay.results.leaderboard.map(r => ({ agentId: r.agentId, codename: r.codename, color: r.color }));
+    out.conversations = screenReplay.meta?.agentConversations || 0;
+    out.results = { leaderboard: screenReplay.results.leaderboard.slice(0, 12).map(r => ({ ...r, pid: undefined })), awards: screenReplay.results.awards || [] };
+  }
   return out;
 }
+let screenReplay = null;
+let hostReply = null;      // set while a host command runs, so session commands can answer that host   // { id, name, results } — a past session's results shown on the big screen
 
 function hostSnapshot() {
   return {
-    session: game.session, sessions: sessionsCache, dataDir: DATA_DIR,
+    session: game.session, sessions: sessionsCache, dataDir: DATA_DIR, replaying: screenReplay?.id || null,
     options: game.options, sleighs: game.sleighs,
+    schedule: game.schedule,
     autopilot: game.autopilot && { on: game.autopilot.on, paused: game.autopilot.paused, step: game.autopilot.step,
       stepEndsAt: game.autopilot.paused ? now() + (game.autopilot.left || 0) : game.autopilot.stepEndsAt,
       steps: game.autopilot.steps.map(s => ({ label: s.label, min: s.min })) },
@@ -726,6 +793,7 @@ setInterval(() => {
   if (game.round && t > game.round.endsAt) endRound();
   if (game.phase === 'finalcall' && game.phaseEndsAt && t > game.phaseEndsAt) { startReveal(); logEvent('phase', { from: 'finalcall', to: 'reveal' }); }
   autopilotTick(t);
+  scheduleTick(t);
 }, 500);
 
 let revealTimer = null;
@@ -746,9 +814,9 @@ function setRevealAuto(on) {
     if (game.phase !== 'reveal' || game.reveal.index >= game.reveal.order.length - 1) {
       clearInterval(revealTimer); game.reveal.auto = false; touchScreen();
       // auto-pilot: after the last unmasking, roll straight into the leaderboard
-      if (game.phase === 'reveal' && game.autopilot?.on) setTimeout(() => {
+      if (game.phase === 'reveal' && (game.autopilot?.on || game.revealToResults)) setTimeout(() => {
         if (game.phase !== 'reveal') return;
-        game.phase = 'results'; game.autopilot.on = false;
+        game.phase = 'results'; if (game.autopilot) game.autopilot.on = false; game.revealToResults = false;
         logEvent('phase', { from: 'reveal', to: 'results' }); dirty = true; touchAll();
       }, 4000);
       return;
@@ -823,6 +891,7 @@ function sessionCommand(cmd, args) {
     const startedAt = now();
     let id = `${stamp()}_${slug(name)}`;
     if (fs.existsSync(sessDir(id))) id += '-' + rid(2);
+    screenReplay = null;
     const next = freshGame({ id, name, startedAt });
     if (Array.isArray(args.roster)) next.roster = args.roster;
     switchGame(next);
@@ -862,6 +931,29 @@ function sessionCommand(cmd, args) {
     writeJSON(CURRENT_FILE, { sessionId: id });
     logEvent('session_resume', { id });
     refreshSessions();
+    return null;
+  }
+  if (cmd === 'session:results') {                         // read a finished session's saved results
+    const id = String(args.id || '');
+    if (!/^[\w.-]+$/.test(id)) return 'Unknown session';
+    const meta = readJSON(path.join(sessDir(id), 'session.json'));
+    const results = readJSON(path.join(sessDir(id), 'results.json'));
+    if (!meta) return 'Unknown session';
+    if (!results) return 'That session has no saved results (it ended before anyone played)';
+    let transcript = '';
+    try { transcript = fs.readFileSync(path.join(sessDir(id), 'transcript.md'), 'utf8'); } catch {}
+    hostReply?.('host:results', { meta, results: { ...results, leaderboard: results.leaderboard.map(r => ({ ...r, pid: undefined })) }, transcript, folder: sessDir(id) });
+    return null;
+  }
+  if (cmd === 'session:screen') {                          // replay (or stop replaying) past results on the projector
+    if (args.id === null) { screenReplay = null; touchScreen(); return null; }
+    if (game.session) return 'End the current game first: the big screen is showing it';
+    const id = String(args.id || '');
+    if (!/^[\w.-]+$/.test(id)) return 'Unknown session';
+    const meta = readJSON(path.join(sessDir(id), 'session.json')), results = readJSON(path.join(sessDir(id), 'results.json'));
+    if (!meta || !results) return 'No saved results for that session';
+    screenReplay = { id, name: meta.name, results, meta };
+    touchScreen();
     return null;
   }
   return 'Unknown session command';
@@ -942,7 +1034,7 @@ io.on('connection', socket => {
       } else { const v = clean(raw, 140); if (v) d[q.id] = v; }
     }
     const missing = QUESTIONS.filter(q => !d[q.id]);
-    const mustAnswer = missing.filter(q => q.type !== 'text' || q.own);
+    const mustAnswer = missing.filter(q => q.type !== 'text' || q.own || q.required);
     if (mustAnswer.length) return err(`Please answer: ${mustAnswer.map(q => q.q.replace(/^\W+\s*/, '')).join(' · ')}`);
     if (missing.length > 2) return err('You can skip at most 2 questions');
     p.dossier = d; p.dossierDone = true; p.revealed = {};
@@ -1038,7 +1130,9 @@ io.on('connection', socket => {
     if (!isHost) return err('Not authorised');
     const fail = m => err(m);
     if (cmd?.startsWith('session:')) {
+      hostReply = (ev, data) => socket.emit(ev, data);
       const e = sessionCommand(cmd, args);
+      hostReply = null;
       if (e) return fail(e);
       io.to('host').emit('host:state', hostSnapshot());
       return;
@@ -1068,6 +1162,17 @@ io.on('connection', socket => {
         setRevealAuto(false);
         game.phase = 'results';
         break;
+      case 'results:now': { const e = showResultsNow(!!args.skipUnmasking); if (e) return fail(e); break; }
+      case 'schedule': {
+        const ok = v => v === null || (Number.isFinite(v) && v > now() && v < now() + 24 * 3600e3);
+        const r = args.resultsAt === undefined ? game.schedule.resultsAt : args.resultsAt, e = args.endAt === undefined ? game.schedule.endAt : args.endAt;
+        if (!ok(r) || !ok(e)) return fail('Pick a time later today');
+        if (r && e && e <= r) return fail('End time must be after the results time');
+        game.schedule = { resultsAt: r, endAt: e };
+        touchAll();
+        logEvent('schedule_set', { resultsAt: r && new Date(r).toISOString(), endAt: e && new Date(e).toISOString() });
+        break;
+      }
       case 'bots:add': {
         const n = Math.max(1, Math.min(60, Number(args.n) || 10));
         const used = new Set(players().map(p => p.realName));
