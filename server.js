@@ -7,8 +7,10 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import QRCode from 'qrcode';
-import { QUESTIONS, STATIONS, COLORS, makeCodename, BOT_NAMES, botDossier, DEFAULT_OPTIONS, YESNO } from './game-data.js';
-import { generateConversation, clueCardText, answerQuestion, llmStats } from './llm.js';
+import { STATIONS, COLORS, makeCodename, BOT_NAMES, botDossier, DEFAULT_OPTIONS, YESNO, buildQuestionSet, hydrateQuestions } from './game-data.js';
+import { generateConversation, clueCardText, answerQuestion, llmStats, pickQuestions, setQuestions } from './llm.js';
+import { initTTS, speak, audioPath, ttsStats, myVoices, searchLibrary, chooseVoice, designVoice, saveDesign, SANTA } from './tts.js';
+import { createAnnouncer } from './announcer.js';
 import { attachMarket } from './market.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +30,7 @@ const LINE_MS = 3200;                                       // how long each spe
 const W = 1600, H = 900;
 const SCORE = { correct: 10, wrong: -3, early: 3, stealth: 1, thanks: 2 };   // thanks = per delivered thank-you note
 const ASKS_PER_LEVEL = Number(process.env.ASKS_PER_LEVEL || 3); // questions a player may ask each agent, per clue level
+const SUGGEST_MAX = Number(process.env.SUGGEST_MAX || 3);        // questions each player may suggest
 const THANKS_MAX = Number(process.env.THANKS_MAX || 5);          // thank-you notes each player can send
 
 const rid = (n = 8) => crypto.randomBytes(n).toString('hex');
@@ -47,6 +50,7 @@ const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim(
 //   data/sessions/<id>/conversations.jsonl  → append-only log of every agent chat, human chat & game event
 //   data/sessions/<id>/transcript.md        → readable transcript (written when the session ends)
 //   data/sessions/<id>/results.json         → final leaderboard & awards (written when the session ends)
+const ROSTER_FILE = path.join(DATA_DIR, 'roster.json');
 function freshGame(session = null) {
   return {
     session,                 // { id, name, startedAt } or null when no session is running
@@ -55,13 +59,19 @@ function freshGame(session = null) {
     phaseEndsAt: null,
     round: null,             // { n, endsAt, rooms: { roomId: { members:[pid], messages:[] } } }
     roundsPlayed: 0,
-    roster: [],              // optional pre-loaded attendee names
+    roster: readJSON(ROSTER_FILE) || [],   // everyone in the company; remembered between sessions
     players: {},             // pid -> player
     encounters: [],          // agent chats + interrogation transcripts
     friendships: {},         // pairKey(pidA,pidB) -> { score, meets }
     reveal: { order: [], index: -1, auto: false },
     options: structuredClone(DEFAULT_OPTIONS),   // dropdown lists (departments, VIP modules), editable by the host
     autopilot: null,         // { on, step, stepEndsAt, paused } when the host runs the timed show
+    suggest: { open: false, list: [], picking: false, source: null },   // 🙋 audience question round
+    promoPlayed: false,
+    qOpen: false,            // in the lobby, phones wait until the host sends the questions
+    qset: null,              // this session's questions (null = defaults); built from the AI's top 10
+    audio: { music: true, voice: true, commentary: true, volume: 0.5 }, // big-screen sound
+    wall: false,             // 💌 Thank-You Wall showing on the big screen
     schedule: { resultsAt: null, endAt: null },   // host can schedule "show results" and "end game" for a clock time
     revealToResults: false,  // after the unmasking finishes, go straight to the leaderboard
     sleighs: 0,
@@ -72,7 +82,7 @@ function freshGame(session = null) {
 const SESS_ROOT = path.join(DATA_DIR, 'sessions');
 const CURRENT_FILE = path.join(DATA_DIR, 'current.json');
 const sessDir = id => path.join(SESS_ROOT, id);
-const readJSON = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+function readJSON(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 function writeJSON(file, obj, pretty = false) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp';
@@ -84,7 +94,9 @@ function loadSession(id) {
   const g = readJSON(path.join(sessDir(id), 'state.json'));
   if (!g?.session) return null;
   console.log(`[session] loaded "${g.session.name}" (${id}): ${Object.keys(g.players).length} players, phase=${g.phase}`);
-  return { ...freshGame(g.session), ...g };
+  const fresh = freshGame(g.session);
+  const started = g.phase !== 'lobby' || Object.values(g.players).some(p => !p.bot && p.dossierDone);   // sessions saved before this setting existed
+  return { ...fresh, ...g, qOpen: g.qOpen ?? started, roster: g.roster?.length ? g.roster : fresh.roster };
 }
 
 let game = (() => { const cur = readJSON(CURRENT_FILE); return (cur && loadSession(cur.sessionId)) || freshGame(); })();
@@ -123,6 +135,10 @@ function refreshSessions() {
 refreshSessions();
 
 const players = () => Object.values(game.players);
+// the active question set (defaults, or the audience's top 10 + work questions + one own clue)
+let qCache = { key: undefined, list: null };
+const QS = () => { if (qCache.key !== game.qset) qCache = { key: game.qset, list: hydrateQuestions(game.qset) }; return qCache.list; };
+const syncQuestions = () => setQuestions(QS());
 const ready = () => players().filter(p => p.dossierDone);
 const byAgent = agentId => players().find(p => p.agentId === agentId);
 const byName = nameId => players().find(p => p.nameId === nameId);
@@ -132,12 +148,12 @@ const byName = nameId => players().find(p => p.nameId === nameId);
 // ======================================================================
 const COMMON_WORDS = new Set(['will', 'may', 'joy', 'hope', 'grace', 'rose', 'sunny', 'max', 'mark', 'bill', 'art',
   'ray', 'dawn', 'faith', 'june', 'april', 'august', 'sky', 'rich', 'pat', 'sue', 'jack', 'frank', 'chase', 'lily', 'rain']);
-let nameReAny = null, nameReCap = null;
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function rebuildNameFilter() {
+/** names → a function that blurs them in a text */
+function nameFilter(names) {
   const any = new Set(), cap = new Set();
-  for (const p of players()) {
-    for (let t of p.realName.split(/\s+/)) {
+  for (const n of names) {
+    for (let t of n.split(/\s+/)) {
       t = t.replace(/[^\p{L}\p{N}]/gu, '');
       if (t.length < 3) continue;
       if (COMMON_WORDS.has(t.toLowerCase())) cap.add(t[0].toUpperCase() + t.slice(1).toLowerCase());
@@ -145,39 +161,64 @@ function rebuildNameFilter() {
     }
   }
   const mk = (set, flags) => set.size ? new RegExp(`(?<![\\p{L}\\p{N}])(${[...set].map(esc).join('|')})(?![\\p{L}\\p{N}])`, flags) : null;
-  nameReAny = mk(any, 'giu');
-  nameReCap = mk(cap, 'gu');
+  const res = [mk(any, 'giu'), mk(cap, 'gu')].filter(Boolean);
+  return text => res.reduce((t, re) => t.replace(re, m => '▒'.repeat(Math.min(m.length, 6))), String(text));
 }
-function scrub(text) {
-  let t = String(text);
-  if (nameReAny) t = t.replace(nameReAny, m => '▒'.repeat(Math.min(m.length, 6)));
-  if (nameReCap) t = t.replace(nameReCap, m => '▒'.repeat(Math.min(m.length, 6)));
-  return t;
-}
+let scrub = String;
+function rebuildNameFilter() { scrub = nameFilter(players().map(p => p.realName)); }
 rebuildNameFilter();
 
 // ======================================================================
 // Players
 // ======================================================================
-function createPlayer(realName, bot = false) {
+// "José  Smith" and "jose smith" are the same person
+const fold = s => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const rosterOf = p => p.rosterName || p.realName;          // the name on the company list (realName may also show a nickname)
+const byRosterName = name => players().find(p => fold(rosterOf(p)) === fold(name));
+/** Robert Smith + Bob → Robert “Bob” Smith */
+function withNick(name, nick) {
+  nick = String(nick || '').replace(/["“”()]/g, '').trim();
+  if (nick.length < 2 || ` ${fold(name)} `.includes(` ${fold(nick)} `)) return name;
+  const [first, ...rest] = name.split(' ');
+  return [first, `“${nick}”`, ...rest].join(' ');
+}
+/** Pasted company list → clean names. Copes with numbering, bullets, e-mails, spreadsheet columns and "Last, First". */
+function parseRoster(text) {
+  let lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+  if (lines.length === 1 && (lines[0].match(/[,;]/g) || []).length > 1) lines = lines[0].split(/[,;]/);
+  lines = lines.map(l => clean(l.replace(/<?\S+@\S+>?/g, ' ').replace(/\t/g, ' ').replace(/^\s*(\d+[.)]?|[-•*])\s+/, ''), 60).replace(/\s+/g, ' ').replace(/[,;\s]+$/, '')).filter(l => fold(l).length >= 2);
+  const flip = lines.filter(l => /^[^,]+, [^,]+$/.test(l)).length >= Math.max(3, lines.length * 0.8);
+  if (flip) lines = lines.map(l => l.replace(/^([^,]+), ([^,]+)$/, '$2 $1'));
+  const seen = new Set(), names = [], twice = [];
+  for (const l of lines) { if (seen.has(fold(l))) twice.push(l); else { seen.add(fold(l)); names.push(l); } }
+  return { names, twice };
+}
+
+function createPlayer(rosterName, bot = false, nick = '') {
+  const realName = withNick(rosterName, nick);
   const taken = new Set(players().map(p => p.codename));
   const pid = rid(6);
   const p = {
     pid, token: rid(16), nameId: rid(5), agentId: rid(5),
-    realName, codename: makeCodename(taken),
+    realName, rosterName, codename: makeCodename(taken),
     color: COLORS[Math.floor(Math.random() * COLORS.length)],
     dossier: {}, dossierDone: false, bot, joinedAt: now(),
     revealed: {}, met: {}, guesses: {}, whisper: '', roomId: null, cluesUsed: 0,
   };
   game.players[pid] = p;
+  // thank-you notes written to this person before they joined now belong to them
+  for (const e of game.encounters) if (e.kind === 'thanks' && e.absent && fold(e.toName) === fold(rosterName)) { e.to = pid; e.absent = false; }
   rebuildNameFilter();
   dirty = true;
+  if (!bot) { const n = players().filter(x => !x.bot).length; if ([10, 25, 50].includes(n)) announcer.say('joins', { count: n }, `${n} elves have just joined the village`); }
   return p;
 }
 
 function removePlayer(pid) {
   const p = game.players[pid];
   if (!p) return;
+  // notes written to someone who is removed go back to waiting for them (or to the Thank-You Wall)
+  if (!p.bot) for (const e of game.encounters) if (e.kind === 'thanks' && e.to === pid) Object.assign(e, { to: null, toName: rosterOf(p), absent: true, delivered: false });
   delete game.players[pid];
   delete sim[pid];
   for (const q of players()) { delete q.met[pid]; delete q.guesses[pid]; for (const g of Object.values(q.guesses)) if (g.suspectPid === pid) g.suspectPid = null; }
@@ -237,6 +278,7 @@ function startCourier(fromPid, toPid) {
   if (!s || !r || !villageActive()) return;
   if (['wait', 'talk', 'courier', 'handoff'].includes(s.state)) { (s.courierQueue ??= []).push(toPid); return; }
   s.state = 'courier'; s.courierTo = toPid; s.until = now() + 45000; s.convo = null;
+  announcer.say('letter', {}, 'an elf has started walking across the village to deliver a thank-you letter to another elf');
 }
 function courierStep(s, t) {
   const r = sim[s.courierTo];
@@ -313,7 +355,10 @@ async function startConvo(sa, sb, station) {
   io.to('screen').emit('convoStart', { cid, a: pa.agentId, b: pb.agentId });
 
   let res;
-  try { res = await generateConversation(pa, pb, station, game.clueLevel); }
+  // what these two said last time, relabelled so A and B match who they are in this chat
+  const earlier = game.encounters.filter(e => e.kind === 'agent' && ((e.a === pa.pid && e.b === pb.pid) || (e.a === pb.pid && e.b === pa.pid))).slice(-2)
+    .flatMap(e => e.lines.map(l => ({ speaker: (l.speaker === 'A' ? e.a : e.b) === pa.pid ? 'A' : 'B', text: l.text })));
+  try { res = await generateConversation(pa, pb, station, game.clueLevel, earlier, game.friendships[pairKey(pa.pid, pb.pid)]?.swapped); }
   finally { activeConvos.delete(cid); }
 
   // players may have been removed or the game reset while we waited
@@ -330,16 +375,18 @@ async function startConvo(sa, sb, station) {
   game.friendships[fk] ??= { score: 0, meets: 0 };
   game.friendships[fk].score += res.compatibility;
   game.friendships[fk].meets++;
+  if (res.shared) (game.friendships[fk].swapped ??= []).push(res.shared);   // this pair won't compare that question again
   game.friendships[fk].lastAt = now();
   game.encounters.push({ eid: rid(4), kind: 'agent', a: pa.pid, b: pb.pid, station: station.id, lines, compat: res.compatibility, at: now(), level: game.clueLevel });
-  logEvent('agent_conversation', { station: station.name, clueLevel: game.clueLevel, source: res.source, compatibility: res.compatibility,
+  logEvent('agent_conversation', { shared: res.shared || null, station: station.name, clueLevel: game.clueLevel, source: res.source, compatibility: res.compatibility,
     a: who(pa), b: who(pb), revealed: { a: res.revealed_a, b: res.revealed_b },
     lines: lines.map(l => ({ agent: (l.speaker === 'A' ? pa : pb).codename, text: l.text })) });
   dirty = true;
 
-  const end = now() + lines.length * LINE_MS + 800;
+  const lineMs = Math.max(LINE_MS, Math.min(6000, Math.max(...lines.map(l => l.text.length)) * 32));   // longer lines stay up longer
+  const end = now() + lines.length * lineMs + 800;
   for (const s of [sa, sb]) if (s.convo === cid) { s.state = 'talk'; s.until = end; }
-  io.to('screen').emit('convo', { cid, a: pa.agentId, b: pb.agentId, compat: res.compatibility, lineMs: LINE_MS,
+  io.to('screen').emit('convo', { cid, a: pa.agentId, b: pb.agentId, compat: res.compatibility, lineMs,
     lines: lines.map(l => ({ who: l.speaker === 'A' ? pa.agentId : pb.agentId, text: l.text })) });
   touch(pa.pid); touch(pb.pid); touchScreen();
 }
@@ -363,15 +410,14 @@ function startRound(minutes) {
   const eligible = shuffle(ready().filter(p => p.bot || online(p.pid)));
   if (eligible.length < 2) return 'Need at least 2 online players';
   const rooms = {};
-  const pool = [...eligible];
-  const groups = [];
-  while (pool.length >= 2) {
-    const a = pool.shift();
-    let idx = pool.findIndex(b => !(a.met[b.pid]?.chat));
-    if (idx < 0) idx = 0;
-    groups.push([a, pool.splice(idx, 1)[0]]);
+  // groups of 4, as even as possible (3 to 5 when it doesn't divide), preferring people who haven't chatted together yet
+  const n = Math.max(1, Math.round(eligible.length / 4));
+  const groups = Array.from({ length: n }, () => []), size = i => Math.floor(eligible.length / n) + (i < eligible.length % n ? 1 : 0);
+  for (const p of eligible) {
+    const open = groups.map((g, i) => ({ g, free: size(i) - g.length })).filter(x => x.free > 0);
+    const repeats = x => x.g.reduce((k, q) => k + (p.met[q.pid]?.chat || 0), 0);
+    open.sort((a, b) => repeats(a) - repeats(b) || b.free - a.free)[0].g.push(p);
   }
-  if (pool.length) groups[groups.length - 1].push(pool[0]); // odd player → trio
   const endsAt = now() + minutes * 60000;
   for (const g of groups) {
     const roomId = rid(4);
@@ -409,7 +455,7 @@ function postChat(p, text) {
   if (!room) return;
   room.messages.push({ from: p.pid, text: scrub(text), t: now() });
   logEvent('human_chat', { round: game.round.n, room: p.roomId, from: who(p), text, shown: scrub(text) });
-  if (room.messages.length > 300) room.messages.shift();
+  if (room.messages.length > 600) room.messages.shift();
   dirty = true;
   room.members.forEach(touch);
 }
@@ -421,12 +467,12 @@ function scheduleBotChat() {
     for (const pid of room.members) {
       const p = game.players[pid];
       if (!p?.bot) continue;
-      const facts = QUESTIONS.filter(q => q.level <= Math.max(2, game.clueLevel));
+      const facts = QS().filter(q => q.level <= Math.max(2, game.clueLevel));
       for (let k = 0; k < 3; k++) {
         setTimeout(() => {
           if (game.round?.n !== n || !game.players[pid]) return;
           const q = facts[Math.floor(Math.random() * facts.length)];
-          const lines = [`Hmm, I'll give you one: I ${q.clue(p.dossier[q.id])}.`, 'Who do YOU think I am? 😏', 'You first — what do you do on weekends?', 'I sit closer to you than you think…'];
+          const lines = [`Hmm, I'll give you one: I ${q.clue(p.dossier[q.id])}.`, 'Who do YOU think I am? 😏', 'You first… what do you do on weekends?', 'I sit closer to you than you think…'];
           postChat(p, k === 0 ? lines[0] : lines[Math.floor(Math.random() * lines.length)]);
         }, rand(4000, 50000));
       }
@@ -465,7 +511,7 @@ function computeResults() {
   }
   for (const r of Object.values(rows)) { r.stealth = r.metBy - r.identifiedBy; r.score += r.stealth * SCORE.stealth; }
   // 💌 thankfulness bonus: points for every thank-you note that reached its person
-  for (const e of game.encounters) if (e.kind === 'thanks' && e.delivered && rows[e.from] && game.players[e.to]) { rows[e.from].thanks++; rows[e.from].score += SCORE.thanks; }
+  for (const e of game.encounters) if (e.kind === 'thanks' && rows[e.from] && ((e.delivered && game.players[e.to]) || unreached(e))) { rows[e.from].thanks++; rows[e.from].score += SCORE.thanks; }
 
   const named = r => { const p = game.players[r.pid]; return { ...r, realName: p.realName, codename: p.codename, color: p.color, agentId: p.agentId }; };
   const leaderboard = Object.values(rows).sort((a, b) => b.score - a.score || b.correct - a.correct).map(named);
@@ -486,9 +532,9 @@ function computeResults() {
   const naughty = [...leaderboard].sort((a, b) => b.wrong - a.wrong)[0];
   if (naughty?.wrong >= 3) awards.push({ emoji: '📜', title: 'Naughty List', who: [naughty.realName], text: `${naughty.wrong} wrong guesses. Santa is watching 👀` });
   const thanked = {};
-  for (const e of game.encounters) if (e.kind === 'thanks' && game.players[e.to]) thanked[e.to] = (thanked[e.to] || 0) + 1;
+  for (const e of game.encounters) if (e.kind === 'thanks') { const nm = game.players[e.to]?.realName || e.toName; if (nm) thanked[nm] = (thanked[nm] || 0) + 1; }
   const most = Object.entries(thanked).sort((a, b) => b[1] - a[1])[0];
-  if (most) awards.push({ emoji: '💌', title: 'Most Thanked', who: [game.players[most[0]].realName], text: `received ${most[1]} thank-you note${most[1] > 1 ? 's' : ''} from secret agents` });
+  if (most) awards.push({ emoji: '💌', title: 'Most Thanked', who: [most[0]], text: `received ${most[1]} thank-you note${most[1] > 1 ? 's' : ''} from secret agents` });
   const bf = Object.entries(game.friendships).filter(([k]) => k.split('|').every(pid => game.players[pid])).sort((a, b) => b[1].score - a[1].score)[0];
   if (bf) awards.push({ emoji: '🤝', title: 'Best Friends Forever', who: bf[0].split('|').map(pid => game.players[pid].realName), text: 'their agents got along best in the village' });
 
@@ -510,7 +556,13 @@ async function askAgent(p, target, question) {
   const e = { eid: rid(4), kind: 'ask', from: p.pid, to: target.pid, q: scrub(question), a: null, at: now(), level: game.clueLevel };
   game.encounters.push(e);
   dirty = true; touch(p.pid);
-  const res = await answerQuestion(target, question, game.clueLevel);
+  // the elf remembers what it already told this player: village lines they overheard, and earlier answers
+  const told = game.encounters.flatMap(x => {
+    if (x.kind === 'ask' && x.from === p.pid && x.to === target.pid && x.a) return [{ q: x.q, a: x.a }];
+    if (x.kind === 'agent' && ((x.a === target.pid && x.b === p.pid) || (x.b === target.pid && x.a === p.pid))) return x.lines.filter(l => (l.speaker === 'A' ? x.a : x.b) === target.pid).map(l => ({ a: l.text }));
+    return [];
+  }).slice(-12);
+  const res = await answerQuestion(target, question, game.clueLevel, told);
   if (!game.encounters.includes(e)) return;            // session changed meanwhile
   e.a = scrub(res.text); e.answeredAt = now();
   logEvent('ask_agent', { from: who(p), agent: who(target), clueLevel: e.level, question, answer: res.text, source: res.source });
@@ -518,8 +570,97 @@ async function askAgent(p, target, question) {
 }
 
 // ======================================================================
+// 🎙️ Announcer, 🎬 promo, 🎵 sound
+// ======================================================================
+const announcer = createAnnouncer({ emit: a => { if (game.audio?.commentary !== false) io.to('screen').emit('announce', a); } });
+const syncAudio = () => { announcer.opts.voice = game.audio?.voice !== false; announcer.opts.on = game.audio?.commentary !== false; };
+const PROMO = [
+  { id: 'hello', title: 'Secret Santa Thanks', style: '[laughs heartily] [excited]', text: 'Ho ho ho! Merry Christmas, and welcome to Secret Santa Thanks! Tonight, every one of you becomes a SECRET elf!' },
+  { id: 'dossier', title: 'Tell us about you', style: '[happy]', text: 'First, answer a few questions on your phone. Your answers become clues, so be honest, and a little bit mysterious.' },
+  { id: 'village', title: 'Your elf goes to work', style: '[giggles]', text: 'Your elf will roam this village, meet other elves, and gossip about you in riddles. Every chat lands on your phone.' },
+  { id: 'ask', title: 'Question the elves', style: '[playful]', text: 'Met an elf? Type a question, and your elf will go and ask it. Elves never lie, but they love riddles.' },
+  { id: 'thanks', title: 'Send a secret thank you', style: '[warmly]', text: 'Someone helped you this year? Thank them by name, even if they are not here tonight. Watch for an elf with an envelope.' },
+  { id: 'guess', title: 'Guess who is who', style: '[excited]', text: 'Match every elf to a real coworker. Right guess, ten points. Wrong guess, minus three. Lock it early for a bonus.' },
+  { id: 'finish', title: 'The Great Unmasking', style: '[excited] [laughs]', text: 'At the end, the masks come off and the top three win! So listen closely, trust nobody, and have a very merry time! Ho ho ho!' },
+];
+async function playPromo() {
+  game.promoPlayed = true; dirty = true;
+  const audio = game.audio?.voice !== false ? await promoAudio() : [];
+  io.to('screen').emit('promo', { scenes: PROMO.map(({ style, ...s }, i) => ({ ...s, audio: audio[i] || null })) });
+}
+// voice lines for the intro, two at a time (kept on disk, so only the first time costs credits)
+const promoAudio = () => record(PROMO);
+async function record(list) {
+  const out = []; let i = 0;
+  const work = async () => { while (i < list.length) { const k = i++; out[k] = await speak(list[k].text, list[k].style); } };
+  await Promise.all([work(), work()]);
+  return out;
+}
+
+// 🎤 Sing-along finale: ask everyone to unmute (twice!), count to three, then Jingle Bells with the words on the big screen
+const SING = [
+  { style: '[laughs heartily] [excited]', text: 'Ho ho ho! What a game! Now, before anybody sneaks off, I need EVERYBODY to unmute! Find that little microphone button, and give it a click!' },
+  { style: '[laughs] [playful]', text: 'Hold on, hold on! I can still see a few of you on mute! Yes, YOU, hiding behind that cocoa mug! Unmute right now, or the reindeer eat your cookies!' },
+  { style: '[excited]', text: "Now THAT is what I like to hear! We're singing Jingle Bells, nice and loud, and the words are right here on the screen. On the count of three!" },
+  { style: '[excited]', text: 'One!' }, { style: '[excited]', text: 'Two!' }, { style: '[shouting]', text: 'Three!' },
+  { style: '[laughs heartily] [warmly]', text: 'Ho ho ho! That was BEAUTIFUL! Merry Christmas, everybody, and thank you for playing!' },
+];
+// 📸 party photos shown during the song: drop files in <data folder>/photos, or add them in /host
+const PHOTO_DIR = path.join(DATA_DIR, 'photos'), PHOTO_MAX = 30;
+const PHOTO_RE = /^[^.].*\.(jpe?g|png|webp|gif)$/i;
+function photoList() {
+  try { return fs.readdirSync(PHOTO_DIR).filter(f => PHOTO_RE.test(f)).sort().slice(0, PHOTO_MAX).map(f => ({ file: f, id: crypto.createHash('sha1').update(f + fs.statSync(path.join(PHOTO_DIR, f)).mtimeMs).digest('hex').slice(0, 20) })); } catch { return []; }
+}
+async function playSing() {
+  const audio = game.audio?.voice !== false ? await record(SING) : [];
+  io.to('screen').emit('sing', { clips: SING.map((s, i) => ({ text: s.text, audio: audio[i] || null })), photos: photoList().map(p => `/photos/${p.id}`) });
+  logEvent('sing_along', {});
+}
+// starts by itself a minute after the winners are announced (host can turn that off); waits while the Thank-You Wall is up
+const SING_AFTER_MS = Number(process.env.SING_AFTER_MS || 60000);
+// finale: winners → Thank-You Wall (every note once) → sing-along
+let singPhase = null, singAt = 0, wallAt = 0, wallEndsAt = 0;
+setInterval(() => {
+  if (game.phase !== singPhase) {
+    const fresh = singPhase && game.phase === 'results';
+    wallAt = fresh ? now() + SING_AFTER_MS * 0.75 : 0; singAt = fresh ? now() + SING_AFTER_MS : 0; singPhase = game.phase;
+  }
+  if (wallAt && now() >= wallAt) {
+    wallAt = 0; const w = wallView();
+    if (game.session && !game.wall && game.audio?.wall !== false && w.notes.length) { showWall(true); wallEndsAt = now() + Math.ceil(w.notes.length / w.per) * w.ms + 500; touchScreen(); }
+  }
+  if (wallEndsAt && now() >= wallEndsAt) { showWall(false); touchScreen(); if (singAt) singAt = Math.max(singAt, now() + 1500); }
+  if (singAt && now() >= singAt && !game.wall) { singAt = 0; if (game.session && game.audio?.sing !== false) playSing(); }
+}, 1000);
+
+// ======================================================================
 // 💌 Thank-you notes: thank a coworker by name; they get the note from your (anonymous) agent
 // ======================================================================
+// everyone on the company list who hasn't joined: they can still be thanked
+function absentNames() {
+  const here = new Set(players().map(p => fold(rosterOf(p))));
+  return game.roster.filter(n => !here.has(fold(n)));
+}
+// everyone who can be thanked but isn't playing yet: not joined, or joined and still answering the questions
+const waitingNames = () => [...absentNames(), ...players().filter(p => !p.bot && !p.dossierDone).map(rosterOf)].sort((a, b) => a.localeCompare(b));
+// a note whose person never made it into the game: it belongs on the wall and in the download
+const unreached = (e, over = ['reveal', 'results'].includes(game.phase)) => e.kind === 'thanks' && !e.delivered && (e.absent || (game.players[e.to] && !game.players[e.to].bot && (over === true || !game.players[e.to].dossierDone)));
+const noteTo = e => (game.players[e.to] ? rosterOf(game.players[e.to]) : e.toName) || '';
+const missedNotes = () => game.encounters.filter(e => unreached(e));
+// 💌 Thank-You Wall: every note, a page at a time. Who it's for is shown; the sender never is.
+function wallNotes() {
+  const over = game.phase === 'results';                  // names in the text stay blurred until everyone is unmasked
+  return game.encounters.filter(e => e.kind === 'thanks' && (game.players[e.to] || e.toName)).map(e => ({ to: game.players[e.to]?.realName || e.toName,
+    text: over && e.raw ? nameFilter(game.players[e.from] ? [game.players[e.from].realName] : [])(e.raw) : e.text }));
+}
+const wallPer = n => (n > 30 ? 9 : 6), WALL_PAGE_MS = Number(process.env.WALL_PAGE_MS || 9000);
+const wallView = () => { const notes = wallNotes(); return { notes, per: wallPer(notes.length), ms: WALL_PAGE_MS }; };
+function showWall(on) {
+  game.wall = on; wallEndsAt = 0; dirty = true;
+  if (on) announcer.say('wall', {}, 'the thank-you wall now shows every thank-you note people wrote to each other, page by page');
+}
+const wallFile = (over) => ({ name: 'thank-you-wall.md', text: [`# 💌 Thank-you notes for people who weren't in the game`, `${game.session.name}`, '',
+  ...game.encounters.filter(e => unreached(e, over)).sort((a, b) => noteTo(a).localeCompare(noteTo(b))).map(e => `## To ${noteTo(e)}\n\n> ${e.raw || e.text}\n\nFrom: ${game.players[e.from]?.realName || 'a coworker'}\n`)].join('\n') });
 function sendThanks(p, recipient, text) {
   const e = { eid: rid(4), kind: 'thanks', from: p.pid, to: recipient.pid, text: scrub(text), raw: text, at: now(), delivered: false };
   game.encounters.push(e);
@@ -529,7 +670,7 @@ function sendThanks(p, recipient, text) {
 }
 function deliverThanks(e) {
   const from = game.players[e.from], to = game.players[e.to];
-  if (!from || !to || e.delivered) return;
+  if (!from || !to || e.delivered || !to.dossierDone) return;   // wait until they're in the game, so the alert isn't missed
   e.delivered = true; e.deliveredAt = now();
   // only the recipient learns about the sender's agent: it becomes their suspect
   to.met[from.pid] ??= { agent: 0, chat: 0 };
@@ -541,7 +682,7 @@ function deliverThanks(e) {
 // notes written before the game are held, then delivered a few seconds apart once the village opens
 setInterval(() => {
   if (!villageActive()) return;
-  const queue = game.encounters.filter(e => e.kind === 'thanks' && !e.delivered);
+  const queue = game.encounters.filter(e => e.kind === 'thanks' && !e.delivered && !e.absent && game.players[e.to]?.dossierDone);   // absent people's notes wait on the wall
   // big backlog (everyone wrote notes before the party) → deliver several per tick so it clears in ~1 minute
   for (const e of queue.slice(0, Math.max(1, Math.ceil(queue.length / 40)))) deliverThanks(e);
 }, 1500);
@@ -566,6 +707,7 @@ function sleighFlyby() {
   }
   game.sleighs++;
   io.to('screen').emit('sleigh', { delivered });
+  announcer.say('sleigh', {}, `Santa's sleigh is flying over and ${delivered} players just received a golden clue on their phones`);
   dirty = true;
   return delivered;
 }
@@ -574,18 +716,37 @@ function sleighFlyby() {
 // Auto-pilot: the whole show on timers (host can pause / skip)
 // ======================================================================
 const SHOW = [
+  { id: 'intro', label: '🎬 How-to-play intro', min: 1.3, run: () => { if (game.phase === 'lobby') playPromo(); } },
+  { id: 'questions', label: '📝 Everyone answers the questions', min: 5, run: () => openQuestions() },
   { id: 'village1', label: 'Village · clue level 1', min: 8, run: () => { if (game.round) endRound(); game.clueLevel = 1; game.phase = 'village'; game.phaseEndsAt = null; ready().forEach(ensureSim); } },
   { id: 'village2', label: 'Village · clue level 2 (work clues)', min: 8, run: () => { game.clueLevel = 2; } },
-  { id: 'round', label: 'Live human chat round', min: 3, optional: true, run: s => { const e = startRound(s.min); if (e) logEvent('autopilot_skip', { step: 'round', reason: e }); } },
+  { id: 'round', label: 'Live group chat round', min: 3, optional: true, run: s => { const e = startRound(s.min); if (e) logEvent('autopilot_skip', { step: 'round', reason: e }); } },
   { id: 'village3', label: 'Clue level 3 + 🛷 Santa’s sleigh', min: 6, run: () => { if (game.round) endRound(); game.clueLevel = 3; game.phase = 'village'; setTimeout(sleighFlyby, 20000); } },
   { id: 'finalcall', label: 'Final call', min: 2, run: s => { if (game.round) endRound(); game.phase = 'finalcall'; game.phaseEndsAt = now() + s.min * 60000; } },
   { id: 'reveal', label: 'The Unmasking → leaderboard (auto)', min: 0, run: () => { if (game.phase !== 'reveal') startReveal(); setRevealAuto(true); } },
 ];
 
+// phones show a waiting room until the host sends the questions; once the village is open, latecomers get them straight away
+const questionsOpen = () => !!game.qOpen || !['lobby', 'closed'].includes(game.phase);
+function openQuestions() {
+  if (questionsOpen()) return;
+  game.qOpen = true; dirty = true;
+  logEvent('questions_sent', { players: players().filter(p => !p.bot).length });
+  announcer.say('questions', {}, 'the questions just arrived on everyone\'s phones; their answers become the clues in the game');
+  touchAll();
+}
 function autopilotStart(opts = {}) {
-  const steps = SHOW.filter(s => !(s.optional && opts.skipRound)).map(s => ({ id: s.id, label: s.label, min: Number(opts.minutes?.[s.id] ?? s.min) }));
+  const steps = SHOW.filter(s => !(s.optional && opts.skipRound) && !(s.id === 'questions' && questionsOpen())).map(s => ({ id: s.id, label: s.label, min: Number(opts.minutes?.[s.id] ?? s.min) }));
   game.autopilot = { on: true, paused: false, steps, step: -1, stepEndsAt: 0 };
   autopilotNext();
+}
+// 🎙️ turn state changes into announcer moments (host buttons and auto-pilot both use this)
+function commentOn(before) {
+  if (before.phase === 'lobby' && game.phase === 'village') announcer.say('welcome', {}, `the village opens with ${ready().length} elves; players now collect clues and guess who is behind each elf`);
+  else if (game.clueLevel > before.clueLevel && villageActive()) announcer.say('clue', { level: game.clueLevel }, game.clueLevel === 2 ? 'clue level 2: work clues like departments and committees can now come out' : 'clue level 3: the sharpest, most identifying clues are out');
+  if (before.phase !== 'interrogation' && game.phase === 'interrogation') announcer.say('round', { n: game.round?.n || '' }, `live anonymous group chat round ${game.round?.n || ''} has started; players chat in small groups of about four on their phones`);
+  if (before.phase !== 'finalcall' && game.phase === 'finalcall') announcer.say('finalcall', {}, 'final call: the last two minutes to lock guesses');
+  if (before.phase !== 'results' && game.phase === 'results') { const w = game.results?.leaderboard[0]; if (w) announcer.say('winner', { name: w.realName, score: w.score }, `${w.realName} wins the whole game with ${w.score} points`); }
 }
 function autopilotNext() {
   const ap = game.autopilot; if (!ap?.on) return;
@@ -598,6 +759,7 @@ function autopilotNext() {
   logEvent('autopilot_step', { step: s.id, minutes: s.min });
   if (before.phase !== game.phase) logEvent('phase', { from: before.phase, to: game.phase });
   if (before.clueLevel !== game.clueLevel) logEvent('clue_level', { level: game.clueLevel });
+  commentOn(before);
   dirty = true; touchAll();
 }
 function autopilotTick(t) {
@@ -659,7 +821,7 @@ function meSnapshot(p) {
       correct: game.phase === 'results' && g?.suspectPid ? g.suspectPid === opid : undefined };
   }).filter(Boolean);
 
-  const caseFiles = [];
+  const caseFiles = [], chats = [];       // chats = finished live group chats, always kept
   for (const e of game.encounters) {
     if (e.kind === 'agent' && (e.a === p.pid || e.b === p.pid)) {
       const mine = e.a === p.pid ? 'A' : 'B';
@@ -668,8 +830,8 @@ function meSnapshot(p) {
         lines: e.lines.map(l => ({ me: l.speaker === mine, text: l.text })) });
     } else if (e.kind === 'chat' && e.members.includes(p.pid)) {
       const partners = e.members.filter(x => x !== p.pid).map(x => game.players[x]).filter(Boolean);
-      caseFiles.push({ eid: e.eid, kind: 'chat', at: e.at, partners: partners.map(agentCard),
-        lines: e.messages.map(m => ({ me: m.from === p.pid, sys: !m.from, who: m.from && game.players[m.from]?.codename, text: m.text, t: m.t })) });
+      chats.push({ eid: e.eid, kind: 'chat', round: e.round, at: e.at, partners: partners.map(agentCard),
+        lines: e.messages.map(m => ({ me: m.from === p.pid, sys: !m.from, who: m.from && (game.players[m.from]?.codename || 'An elf who left'), color: game.players[m.from]?.color, text: m.text, t: m.t })) });
     } else if (e.kind === 'ask' && e.from === p.pid) {
       const other = game.players[e.to]; if (!other) continue;
       caseFiles.push({ eid: e.eid, kind: 'ask', at: e.at, partners: [agentCard(other)], level: e.level,
@@ -688,7 +850,7 @@ function meSnapshot(p) {
   if (room) {
     round = { n: game.round.n, endsAt: game.round.endsAt, cluesLeft: 2 - p.cluesUsed,
       partners: room.members.filter(x => x !== p.pid).map(x => game.players[x]).filter(Boolean).map(agentCard),
-      messages: room.messages.map(m => ({ me: m.from === p.pid, sys: !m.from, who: m.from && game.players[m.from]?.codename, text: m.text, t: m.t })) };
+      messages: room.messages.map(m => ({ me: m.from === p.pid, sys: !m.from, who: m.from && game.players[m.from]?.codename, color: game.players[m.from]?.color, text: m.text, t: m.t })) };
   }
 
   let mine = null;
@@ -696,15 +858,21 @@ function meSnapshot(p) {
 
   return {
     realName: p.realName, codename: p.codename, color: p.color, agentId: p.agentId,
+    waiting: !p.dossierDone && !questionsOpen(), here: players().length,
     dossierDone: p.dossierDone, dossier: p.dossier, whisper: p.whisper,
-    questions: QUESTIONS.map(q => ({ id: q.id, q: q.q, ph: q.ph, level: q.level, type: q.type, own: !!q.own, required: !!q.required,
+    questions: QS().map(q => ({ id: q.id, q: q.q, ph: q.ph, level: q.level, type: q.type, own: !!q.own,
       options: q.type === 'yesno' ? YESNO : q.options ? game.options[q.options] : undefined })),
     asksPerLevel: ASKS_PER_LEVEL, sleighs: game.sleighs, resultsAt: game.schedule?.resultsAt || null,
     thanks: { max: THANKS_MAX, points: SCORE.thanks, sent: game.encounters.filter(e => e.kind === 'thanks' && e.from === p.pid)
-      .map(e => ({ toName: game.players[e.to]?.realName || '(left the game)', text: e.text, delivered: e.delivered })) },
+      .map(e => ({ toName: game.players[e.to]?.realName || e.toName || '(left the game)', key: noteTo(e), text: e.text, delivered: e.delivered, absent: !!e.absent })),
+      absent: waitingNames().filter(n => fold(n) !== fold(rosterOf(p))).slice(0, 600) },
+    suggest: game.suggest?.open || game.suggest?.picking ? { open: game.suggest.open, picking: game.suggest.picking, max: SUGGEST_MAX,
+      mine: game.suggest.list.filter(x => x.pid === p.pid).length,
+      list: [...game.suggest.list].map(x => ({ id: x.id, text: x.text, votes: x.votes.length, mine: x.pid === p.pid, voted: x.votes.includes(p.pid) })).slice(0, 300) } : null,   // phones keep arrival order so rows never move under a tap
+    qsource: game.qset ? (game.suggest?.source || 'audience') : null, qAudience: game.qset ? QS().filter(q => q.audience && !q.ai).length : 0,
     phase: game.phase, clueLevel: game.clueLevel, phaseEndsAt: game.phaseEndsAt, now: now(),
     names: ready().filter(q => q.pid !== p.pid).map(q => ({ nameId: q.nameId, name: q.realName })).sort((a, b) => a.name.localeCompare(b.name)),
-    suspects, caseFiles: caseFiles.slice(-80), round,
+    suspects, caseFiles: caseFiles.slice(-80), chats, round,
     results: mine && { ...mine, pid: undefined, total: game.results.leaderboard.length, awards: game.results.awards },
   };
 }
@@ -724,9 +892,13 @@ function screenSnapshot() {
     phase: game.phase, clueLevel: game.clueLevel, now: now(),
     phaseEndsAt: game.phaseEndsAt || (game.autopilot?.on && !game.autopilot.paused && game.phase === 'village' ? game.autopilot.stepEndsAt || null : null),
     round: game.round && { n: game.round.n, endsAt: game.round.endsAt, rooms: Object.keys(game.round.rooms).length },
-    agents: ready().map(agentCard), joined: players().length, ready: ready().length,
+    qOpen: questionsOpen(),
+    agents: (game.phase === 'lobby' ? players() : ready()).map(agentCard), joined: players().length, ready: ready().length,   // in the lobby, elves land as people join
     stations: STATIONS, friendships: fr, conversations: game.encounters.filter(e => e.kind === 'agent').length,
     publicUrl: PUBLIC_URL, session: game.session && { name: game.session.name }, resultsAt: game.schedule?.resultsAt || null,
+    audio: game.audio, wall: game.wall ? wallView() : null,
+    suggest: game.suggest?.open || game.suggest?.picking ? { picking: game.suggest.picking, count: game.suggest.list.length,
+      top: [...game.suggest.list].sort((a, b) => b.votes.length - a.votes.length).slice(0, 6).map(x => ({ text: x.text, votes: x.votes.length })) } : null,
   };
   if (game.phase === 'reveal') {
     out.reveal = { index: game.reveal.index, total: game.reveal.order.length, auto: game.reveal.auto,
@@ -753,14 +925,19 @@ function hostSnapshot() {
     session: game.session, sessions: sessionsCache, dataDir: DATA_DIR, replaying: screenReplay?.id || null,
     options: game.options, sleighs: game.sleighs,
     schedule: game.schedule,
+    audio: game.audio, tts: ttsStats, wall: { on: !!game.wall, notes: wallNotes().length, missed: missedNotes().length }, absent: absentNames(), offList: game.roster.length ? players().filter(p => !p.bot && !game.roster.some(n => fold(n) === fold(rosterOf(p)))).map(p => p.realName) : [],
+    suggest: { open: !!game.suggest?.open, picking: !!game.suggest?.picking, source: game.suggest?.source, joined: players().length,
+      list: [...(game.suggest?.list || [])].sort((a, b) => b.votes.length - a.votes.length).map(x => ({ text: x.text, votes: x.votes.length })),
+      picked: game.qset ? QS().filter(q => q.audience).map(q => ({ q: q.q, level: q.level, ai: !!q.ai })) : null },
     autopilot: game.autopilot && { on: game.autopilot.on, paused: game.autopilot.paused, step: game.autopilot.step,
       stepEndsAt: game.autopilot.paused ? now() + (game.autopilot.left || 0) : game.autopilot.stepEndsAt,
       steps: game.autopilot.steps.map(s => ({ label: s.label, min: s.min })) },
     asks: game.encounters.filter(e => e.kind === 'ask').length,
+    qOpen: questionsOpen(), promoPlayed: !!game.promoPlayed,
     phase: game.phase, clueLevel: game.clueLevel, phaseEndsAt: game.phaseEndsAt, now: now(),
     round: game.round && { n: game.round.n, endsAt: game.round.endsAt, rooms: Object.keys(game.round.rooms).length },
     roundsPlayed: game.roundsPlayed, roster: game.roster,
-    players: players().map(p => ({ nameId: p.nameId, name: p.realName, ready: p.dossierDone, bot: p.bot, online: p.bot || online(p.pid),
+    players: players().map(p => ({ nameId: p.nameId, name: p.realName, ready: p.dossierDone, bot: p.bot, moving: !!p.moving, online: p.bot || online(p.pid),
       met: Object.keys(p.met).length, guesses: Object.values(p.guesses).filter(g => g.suspectPid).length }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     llm: llmStats, activeConvos: activeConvos.size,
@@ -798,6 +975,12 @@ setInterval(() => {
 }, 500);
 
 let revealTimer = null;
+function announceReveal(i) {                            // comment on the interesting unmaskings only
+  const c = revealCard(i); if (!c || c.metBy < 3) return;
+  const rate = c.identifiedBy / c.metBy;
+  if (c.identifiedBy === 0) announcer.say('mystery', { name: c.realName }, `${c.realName} was behind elf ${c.codename}. ${c.metBy} people met that elf and nobody guessed who it was`);
+  else if (rate >= 0.7) announcer.say('busted', { name: c.realName }, `${c.realName} was behind elf ${c.codename}. ${c.identifiedBy} of ${c.metBy} people who met that elf guessed right`);
+}
 function startReveal() {
   if (game.round) endRound();
   botGuesses();
@@ -805,6 +988,7 @@ function startReveal() {
   game.phase = 'reveal';
   game.phaseEndsAt = null;
   game.reveal = { order: shuffle(ready().map(p => p.pid)), index: -1, auto: false };
+  announcer.say('revealstart', {}, 'the great unmasking begins now; every elf will reveal which coworker is behind it');
   dirty = true;
   touchAll();
 }
@@ -818,11 +1002,11 @@ function setRevealAuto(on) {
       if (game.phase === 'reveal' && (game.autopilot?.on || game.revealToResults)) setTimeout(() => {
         if (game.phase !== 'reveal') return;
         game.phase = 'results'; if (game.autopilot) game.autopilot.on = false; game.revealToResults = false;
-        logEvent('phase', { from: 'reveal', to: 'results' }); dirty = true; touchAll();
+        logEvent('phase', { from: 'reveal', to: 'results' }); commentOn({ phase: 'reveal', clueLevel: game.clueLevel }); dirty = true; touchAll();
       }, 4000);
       return;
     }
-    game.reveal.index++; dirty = true; touchScreen();
+    game.reveal.index++; announceReveal(game.reveal.index); dirty = true; touchScreen();
   }, Number(process.env.REVEAL_MS || 4500));
   touchScreen();
 }
@@ -846,6 +1030,9 @@ function switchGame(next) {
   for (const k of Object.keys(sim)) delete sim[k];
   activeConvos.clear();
   game = next;
+  game.suggest ??= { open: false, list: [], picking: false, source: null };
+  game.audio ??= { music: true, voice: true, commentary: true, volume: 0.5 };
+  syncQuestions();
   rebuildNameFilter();
   openLog();
   ready().forEach(ensureSim);
@@ -864,13 +1051,13 @@ function writeTranscript() {
       out.push(`## 🧝 ${time} · ${st} · clue level ${e.level ?? '?'} · ${name(e.a)} ↔ ${name(e.b)} · compatibility ${e.compat}/10`);
       for (const l of e.lines) out.push(`- **${game.players[l.speaker === 'A' ? e.a : e.b]?.codename || '?'}:** ${l.text}`);
     } else if (e.kind === 'chat') {
-      out.push(`## 🔒 ${time} · Interrogation round ${e.round} · ${(e.members || []).map(name).join(' ↔ ')}`);
+      out.push(`## 👥 ${time} · Live group chat, round ${e.round} · ${(e.members || []).map(name).join(' ↔ ')}`);
       for (const m of e.messages || []) out.push(m.from ? `- **${game.players[m.from]?.codename || '?'}:** ${m.text}` : `- _${m.text}_`);
     } else if (e.kind === 'ask') {
       out.push(`## ❓ ${time} · clue level ${e.level} · ${name(e.from)} questioned ${name(e.to)}`);
       out.push(`- **Q:** ${e.q}`, `- **A:** ${e.a ?? '(no answer)'}`);
     } else if (e.kind === 'thanks') {
-      out.push(`## 💌 ${time} · ${name(e.from)} thanked ${name(e.to)}${e.delivered ? '' : ' (not delivered)'}`, `- ${e.text}`);
+      out.push(`## 💌 ${time} · ${name(e.from)} thanked ${e.absent ? `${e.toName} (not in the game: Thank-You Wall)` : name(e.to) + (e.delivered ? '' : ' (not delivered)')}`, `- ${e.text}`);
     } else if (e.kind === 'gift') {
       out.push(`## 🛷 ${time} · golden clue for ${name(e.to)} about ${name(e.about)}`, `- ${e.text}`);
     }
@@ -894,11 +1081,12 @@ function sessionCommand(cmd, args) {
     if (fs.existsSync(sessDir(id))) id += '-' + rid(2);
     screenReplay = null;
     const next = freshGame({ id, name, startedAt });
-    if (Array.isArray(args.roster)) next.roster = args.roster;
+    if (game.audio) next.audio = { ...game.audio };
     switchGame(next);
     writeJSON(path.join(sessDir(id), 'session.json'), sessionMeta(), true);
     writeJSON(CURRENT_FILE, { sessionId: id });
     save();
+    if (ttsStats.enabled && game.audio?.voice !== false) promoAudio().then(() => record(SING));   // so the intro and finale start instantly
     logEvent('session_start', { id, name });
     refreshSessions();
     console.log(`[session] started "${name}" → ${sessDir(id)}`);
@@ -911,6 +1099,10 @@ function sessionCommand(cmd, args) {
     const id = game.session.id;
     writeJSON(path.join(sessDir(id), 'results.json'), game.results, true);
     writeTranscript();
+    if (game.encounters.some(e => unreached(e, true))) {   // don't let anyone's thank-you get lost
+      const f = wallFile(true); fs.writeFileSync(path.join(sessDir(id), f.name), f.text);
+      if (hostReply) hostReply('host:file', f); else io.to('host').emit('host:file', f);
+    }
     logEvent('session_end', { id, winner: game.results?.leaderboard?.[0]?.realName || null });
     game.session.endedAt = now();
     writeJSON(path.join(sessDir(id), 'session.json'), sessionMeta(), true);
@@ -972,6 +1164,19 @@ app.get('/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'host
 app.get('/market', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'play.html')));
 app.get('/market/screen', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'screen.html')));
 app.get('/market/host', (req, res) => res.sendFile(path.join(__dirname, 'public', 'market', 'host.html')));
+app.get('/photos/:id', (req, res) => { const p = photoList().find(x => x.id === req.params.id); if (!p) return res.status(404).end(); res.sendFile(path.join(path.resolve(PHOTO_DIR), p.file)); });
+const hostOnly = (req, res, next) => (req.get('x-host-key') === HOST_KEY ? next() : res.status(403).json({ error: 'Not authorised' }));
+app.get('/host/photos', hostOnly, (req, res) => res.json(photoList()));
+app.post('/host/photos', hostOnly, express.raw({ type: 'image/*', limit: '10mb' }), (req, res) => {
+  const b = req.body; const ext = !Buffer.isBuffer(b) ? null : b[0] === 0xff && b[1] === 0xd8 ? 'jpg' : b.subarray(1, 4).toString() === 'PNG' ? 'png' : b.subarray(8, 12).toString() === 'WEBP' ? 'webp' : null;
+  if (!ext) return res.status(400).json({ error: 'That file is not a photo' });
+  if (photoList().length >= PHOTO_MAX) return res.status(400).json({ error: `At most ${PHOTO_MAX} photos` });
+  fs.mkdirSync(PHOTO_DIR, { recursive: true }); fs.writeFileSync(path.join(PHOTO_DIR, `${Date.now()}-${rid(3)}.${ext}`), b);
+  res.json(photoList());
+});
+app.delete('/host/photos/:id', hostOnly, (req, res) => { const p = photoList().find(x => x.id === req.params.id); if (p) fs.unlinkSync(path.join(PHOTO_DIR, p.file)); res.json(photoList()); });
+app.get('/audio/:name', (req, res, next) => { if (req.params.name === 'jingle-santa.mp3') return next();   // that one ships with the app
+  const f = audioPath(req.params.name); if (!f || !fs.existsSync(f)) return res.status(404).end(); res.type('audio/mpeg').sendFile(f); });
 app.get('/healthz', (req, res) => res.json({ ok: true, players: players().length, phase: game.phase }));
 app.get('/qr.svg', async (req, res) => {
   const u = String(req.query.u || '').slice(0, 300);
@@ -982,6 +1187,8 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: '5m' }));
 
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 64 * 1024, pingInterval: 20000 });
+initTTS(DATA_DIR);
+syncQuestions(); syncAudio();
 const market = attachMarket({ io, hostKey: HOST_KEY, dataDir: DATA_DIR, publicUrl: PUBLIC_URL });
 
 const onlineCount = {};
@@ -1005,31 +1212,51 @@ io.on('connection', socket => {
   socket.on('hello', ({ token } = {}) => {
     const p = token && players().find(x => x.token === token);
     if (p) return attach(p);
-    const claimed = new Set(players().map(x => x.realName.toLowerCase()));
-    socket.emit('needJoin', { roster: game.roster.filter(n => !claimed.has(n.toLowerCase())), session: game.session?.name || null,
+    socket.emit('needJoin', { pick: game.roster.length > 0, session: game.session?.name || null,
       open: !!game.session && !['reveal', 'results'].includes(game.phase), reason: !game.session ? 'nosession' : 'over' });
   });
 
-  socket.on('join', ({ name } = {}) => {
+  // "Find your name": answers a search with a few matches, so the full company list never goes to someone who hasn't joined
+  let finds = 0, findsFrom = 0;
+  socket.on('names:find', (q, reply) => {
+    if (typeof reply !== 'function') return;
+    if (now() - findsFrom > 10000) { finds = 0; findsFrom = now(); }
+    if (!game.session || ++finds > 60) return reply({ names: [] });
+    const words = fold(String(q || '').slice(0, 60)).split(' ').filter(Boolean);
+    if (words.join('').length < 2) return reply({ names: [], short: true });
+    const hits = game.roster.filter(n => { const parts = fold(n).split(' '); return words.every(w => parts.some(x => x.startsWith(w))) || (words.join('').length > 4 && fold(n).replace(/ /g, '').includes(words.join(''))); });
+    reply({ more: hits.length > 8, names: hits.sort((a, b) => a.localeCompare(b)).slice(0, 8).map(n => { const p = byRosterName(n); return { name: n, taken: !!p && !p.moving }; }) });
+  });
+
+  socket.on('join', ({ name, nick } = {}) => {
     if (me) return;
     if (!game.session) return err('No game is running yet. Wait for the host to start the session 🎅');
     if (['reveal', 'results'].includes(game.phase)) return err('The game is already over 🎅');
-    name = clean(name, 40).replace(/\s+/g, ' ');
+    name = clean(name, 60).replace(/\s+/g, ' ');
     if (name.length < 2) return err('Please enter your name');
-    if (game.roster.length && !game.roster.some(n => n.toLowerCase() === name.toLowerCase())) return err('Pick your name from the list');
-    if (players().some(p => p.realName.toLowerCase() === name.toLowerCase())) return err('That name has already joined. Ask the host if this is a mistake.');
-    const p = createPlayer(name);
+    if (game.roster.length) { name = game.roster.find(n => fold(n) === fold(name)); if (!name) return err('Search for your name and pick it from the list'); }
+    const same = byRosterName(name);
+    if (same?.moving) {                                     // the host allowed this person to continue on another phone
+      io.to(`p:${same.pid}`).emit('reset');
+      same.moving = false; same.token = rid(16); dirty = true;
+      logEvent('player_moved', { player: who(same) });
+      socket.emit('joined', { token: same.token });
+      return attach(same);
+    }
+    if (same) return err('That name has already joined. If that\'s you on another phone, ask the host to let you switch.');
+    const p = createPlayer(name, false, clean(nick, 20));
     logEvent('player_join', { player: who(p) });
     socket.emit('joined', { token: p.token });
     attach(p);
-    touchScreen();
+    if (questionsOpen()) touchScreen(); else touchAll();      // waiting phones show how many have joined
   });
 
   socket.on('dossier', ({ answers } = {}) => {
     const p = P(); if (!p) return;
+    if (!questionsOpen()) return err('Hang tight! The host hasn\'t sent the questions yet 🎅');
     if (p.dossierDone && game.phase !== 'lobby') return err('Your dossier is sealed once the game starts');
     const d = {};
-    for (const q of QUESTIONS) {
+    for (const q of QS()) {
       const raw = answers?.[q.id];
       if (q.type === 'choice') { const v = clean(raw, 60); if (game.options[q.options].includes(v)) d[q.id] = v; }
       else if (q.type === 'yesno') { const v = clean(raw, 5); if (YESNO.includes(v)) d[q.id] = v; }
@@ -1039,10 +1266,8 @@ io.on('connection', socket => {
         if (v.length) d[q.id] = v.join(', ');
       } else { const v = clean(raw, 140); if (v) d[q.id] = v; }
     }
-    const missing = QUESTIONS.filter(q => !d[q.id]);
-    const mustAnswer = missing.filter(q => q.type !== 'text' || q.own || q.required);
-    if (mustAnswer.length) return err(`Please answer: ${mustAnswer.map(q => q.q.replace(/^\W+\s*/, '')).join(' · ')}`);
-    if (missing.length > 2) return err('You can skip at most 2 questions');
+    const missing = QS().filter(q => !d[q.id]);
+    if (missing.length) return err(`Please answer: ${missing.map(q => q.q.replace(/^\W+\s*/, '')).join(' · ')}`);
     p.dossier = d; p.dossierDone = true; p.revealed = {};
     logEvent('dossier_sealed', { player: who(p), answers: Object.keys(d).length });
     ensureSim(p);
@@ -1087,15 +1312,48 @@ io.on('connection', socket => {
     text = clean(text, 300); if (text) postChat(p, text);
   });
 
-  socket.on('thank', ({ nameId, text } = {}) => {
+  socket.on('suggest', ({ text } = {}) => {
+    const p = P(); if (!p || !rateOk(1000)) return;
+    if (!game.suggest?.open) return err('Question suggestions are closed');
+    text = clean(text, 120).replace(/\s+/g, ' ');
+    if (text.length < 8) return err('Make it a real question 🙂');
+    if (game.suggest.list.filter(x => x.pid === p.pid).length >= SUGGEST_MAX) return err(`You've suggested ${SUGGEST_MAX} questions already. Vote for others!`);
+    const k = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (game.suggest.list.some(x => x.text.toLowerCase().replace(/[^a-z0-9]/g, '') === k)) return err('Someone already suggested that. Give it a 👍 instead!');
+    game.suggest.list.push({ id: rid(4), pid: p.pid, text, votes: [p.pid], at: now() });
+    logEvent('question_suggested', { player: who(p), text });
+    dirty = true; touchAll();
+  });
+  socket.on('suggestVote', ({ id } = {}) => {
+    const p = P(); const x = p && game.suggest?.open && game.suggest.list.find(q => q.id === id); if (!x) return;
+    x.votes = x.votes.includes(p.pid) ? x.votes.filter(v => v !== p.pid) : [...x.votes, p.pid];
+    dirty = true; touchAll();
+  });
+
+  socket.on('thank', ({ nameId, absentName, text } = {}) => {
     const p = P(); if (!p || !rateOk(1500)) return;
     if (['reveal', 'results'].includes(game.phase)) return err('Thank-you notes are closed now');
+    if (absentName) {                                       // someone on the company list who hasn't joined
+      const nm = waitingNames().find(n => fold(n) === fold(absentName));
+      if (!nm) return err('That person just joined: pick them from the list again');
+      if (nm === rosterOf(p)) return err('Pick someone to thank');
+      text = clean(text, 200); if (text.length < 5) return err('Write a few words of thanks');
+      const sent = game.encounters.filter(e => e.kind === 'thanks' && e.from === p.pid);
+      if (sent.length >= THANKS_MAX) return err(`You've sent all ${THANKS_MAX} thank-you notes`);
+      if (sent.some(e => fold(noteTo(e)) === fold(nm))) return err(`You already thanked ${nm}`);
+      const soon = byRosterName(nm);                        // joined, still answering the questions: delivered once they finish
+      if (soon) { sendThanks(p, soon, text); return socket.emit('toast', { text: `💌 Saved! ${nm} gets it as soon as they finish their questions` }); }
+      game.encounters.push({ eid: rid(4), kind: 'thanks', from: p.pid, to: null, toName: nm, absent: true, text: scrub(text), raw: text, at: now(), delivered: false });
+      logEvent('thank_you_written', { from: who(p), to: { name: nm, joined: false }, text });
+      dirty = true; touch(p.pid);
+      return socket.emit('toast', { text: `💌 Saved! ${nm} isn't here yet: they'll get it on their phone if they join, and it will be on the Thank-You Wall` });
+    }
     const to = byName(nameId);
     if (!to || to.pid === p.pid) return err('Pick someone to thank');
     text = clean(text, 200); if (text.length < 5) return err('Write a few words of thanks');
     const sent = game.encounters.filter(e => e.kind === 'thanks' && e.from === p.pid);
     if (sent.length >= THANKS_MAX) return err(`You've sent all ${THANKS_MAX} thank-you notes`);
-    if (sent.some(e => e.to === to.pid)) return err(`You already thanked ${to.realName}`);
+    if (sent.some(e => fold(noteTo(e)) === fold(rosterOf(to)))) return err(`You already thanked ${to.realName}`);
     sendThanks(p, to, text);
     socket.emit('toast', { text: villageActive() ? `💌 Sent! ${to.realName} will get it from your agent` : `💌 Saved! It will be delivered when the village opens` });
   });
@@ -1132,6 +1390,22 @@ io.on('connection', socket => {
     isHost = true; socket.join('host'); socket.emit('host:ok'); socket.emit('host:state', hostSnapshot());
   });
 
+  // 🎅 announcer voice: listen, choose, or design one. Answers through the callback.
+  socket.on('host:voice', async ({ op, ...a } = {}, reply) => {
+    if (typeof reply !== 'function') return;
+    if (!isHost) return reply({ error: 'Not authorised' });
+    if (!ttsStats.enabled) return reply({ error: 'Add ELEVENLABS_API_KEY on the server first' });
+    try {
+      if (op === 'mine') return reply({ voices: await myVoices() });
+      if (op === 'search') return reply({ voices: await searchLibrary(a.text) });
+      if (op === 'design') return reply({ previews: await designVoice(a.description || SANTA) });
+      if (op === 'use') await chooseVoice(a); else if (op === 'save') await saveDesign(a.gid, a.description || SANTA); else if (op !== 'test') return reply({ error: 'Unknown request' });
+      const url = await speak("Ho ho ho! Merry Christmas, everybody! I'm your announcer tonight, and this is going to be the JOLLIEST party at the North Pole!", '[laughs heartily] [excited]');
+      reply(url ? { ok: true, url, voice: ttsStats.voice } : { error: ttsStats.lastError || 'Could not speak' });
+      if (op !== 'test' && game.session) promoAudio().then(() => record(SING));          // get the intro and finale ready in the new voice
+    } catch (e) { reply({ error: e.message }); }
+  });
+
   socket.on('host:cmd', ({ cmd, args = {} } = {}) => {
     if (!isHost) return err('Not authorised');
     const fail = m => err(m);
@@ -1140,6 +1414,14 @@ io.on('connection', socket => {
       const e = sessionCommand(cmd, args);
       hostReply = null;
       if (e) return fail(e);
+      io.to('host').emit('host:state', hostSnapshot());
+      return;
+    }
+    if (cmd === 'roster') {                                 // works before a session starts, too
+      const { names, twice } = parseRoster(args.text);
+      game.roster = names; dirty = true; writeJSON(ROSTER_FILE, names, true);
+      io.emit('names:on', names.length > 0); touchAll();
+      socket.emit('host:roster', { names, twice });
       io.to('host').emit('host:state', hostSnapshot());
       return;
     }
@@ -1160,7 +1442,7 @@ io.on('connection', socket => {
         break;
       case 'reveal': startReveal(); break;
       case 'reveal:next':
-        if (game.phase === 'reveal' && game.reveal.index < game.reveal.order.length - 1) game.reveal.index++;
+        if (game.phase === 'reveal' && game.reveal.index < game.reveal.order.length - 1) { game.reveal.index++; announceReveal(game.reveal.index); }
         break;
       case 'reveal:auto': setRevealAuto(!game.reveal.auto); break;
       case 'results':
@@ -1186,7 +1468,7 @@ io.on('connection', socket => {
         for (const base of shuffle([...BOT_NAMES])) {
           if (added >= n) break;
           const name = `${base} (bot)`; if (used.has(name)) continue;
-          const p = createPlayer(name, true); p.dossier = botDossier(game.options); p.dossierDone = true; ensureSim(p); added++;
+          const p = createPlayer(name, true); p.dossier = botDossier(game.options, QS()); p.dossierDone = true; ensureSim(p); added++;
           const others = ready().filter(q => q.pid !== p.pid);
           if (others.length && Math.random() < 0.35) sendThanks(p, others[Math.floor(Math.random() * others.length)],
             ['Thanks for helping me with the payroll release!', 'Thank you for covering my on-call shift', 'Thanks for always answering my silly questions', 'Thanks for the coffee runs ☕'][Math.floor(Math.random() * 4)]);
@@ -1195,9 +1477,49 @@ io.on('connection', socket => {
       }
       case 'bots:remove': players().filter(p => p.bot).forEach(p => removePlayer(p.pid)); break;
       case 'kick': { const p = byName(args.nameId); if (p) removePlayer(p.pid); break; }
-      case 'roster':
-        game.roster = [...new Set(String(args.text || '').split('\n').map(s => clean(s, 40)).filter(s => s.length >= 2))];
+      case 'move': { const p = byName(args.nameId); if (p && !p.bot) p.moving = !p.moving; break; }
+      case 'suggest:open':
+        if (game.phase !== 'lobby') return fail('Question suggestions only work in the lobby, before the village opens');
+        game.suggest = { open: true, list: [], picking: false, source: null };
         break;
+      case 'suggest:close': game.suggest.open = false; break;
+      case 'suggest:pick': {
+        if (game.suggest?.picking) return fail('The AI is already choosing');
+        game.suggest.open = false; game.suggest.picking = true;
+        const g = game;
+        pickQuestions(g.suggest.list.map(x => ({ text: x.text, votes: x.votes.length }))).then(({ picks, source }) => {
+          if (game !== g) return;
+          g.suggest.picking = false; g.suggest.source = source;
+          g.qset = buildQuestionSet(picks);
+          syncQuestions();
+          for (const p of players()) if (!p.bot) { p.dossierDone = false; p.dossier = {}; p.revealed = {}; delete sim[p.pid]; } else p.dossier = botDossier(g.options, QS());
+          openQuestions();
+          logEvent('questions_picked', { source, questions: picks.map(x => x.q) });
+          dirty = true; touchAll(); io.to('host').emit('host:state', hostSnapshot());
+        });
+        break;
+      }
+      case 'audio': {
+        const a = game.audio;
+        for (const k of ['music', 'voice', 'commentary', 'sing', 'wall']) if (typeof args[k] === 'boolean') a[k] = args[k];
+        if (Number.isFinite(Number(args.volume))) a.volume = Math.max(0, Math.min(1, Number(args.volume)));
+        syncAudio();
+        break;
+      }
+      case 'promo': playPromo(); break;
+      case 'questions:open':
+        if (game.suggest?.open || game.suggest?.picking) return fail('Finish the question suggestions first: let the AI pick, or cancel');
+        openQuestions(); break;
+      case 'sing': singAt = 0; playSing(); break;
+      case 'sing:stop': singAt = 0; io.to('screen').emit('sing', { stop: true }); break;
+      case 'wall':
+        if (args.on && !wallNotes().length) return fail('Nobody has written a thank-you note yet');
+        wallAt = 0; showWall(!!args.on);
+        break;
+      case 'wall:download': {
+        socket.emit('host:file', wallFile());
+        return;
+      }
       case 'options': {
         const list = t => [...new Set(String(t || '').split('\n').map(s => clean(s, 60)).filter(Boolean))].slice(0, 40);
         const deps = list(args.departments), mods = list(args.modules);
@@ -1227,6 +1549,7 @@ io.on('connection', socket => {
     if (!['roster', 'kick', 'reveal:next'].includes(cmd)) logEvent('host', { cmd, args: cmd === 'bots:add' ? { n: args.n } : args.minutes ? { minutes: args.minutes } : args.level ? { level: args.level } : undefined });
     if (before.phase !== game.phase) logEvent('phase', { from: before.phase, to: game.phase });
     if (before.clueLevel !== game.clueLevel) logEvent('clue_level', { level: game.clueLevel });
+    commentOn(before);
     dirty = true;
     touchAll();
     io.to('host').emit('host:state', hostSnapshot());

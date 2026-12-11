@@ -1169,7 +1169,8 @@
       if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test;
     }
     if (cur) lines.push(cur);
-    if (lines.length > 4) { lines.length = 4; lines[3] = lines[3].replace(/\s*\S*$/, '') + '…'; }
+    if (lines.length > 4 && maxW < 340) { ctx.restore(); return wrapText(text, 340); }   // long lines (a human's own clue) get a wider bubble
+    if (lines.length > 7) { lines.length = 7; lines[6] = lines[6].replace(/\s*\S*$/, '') + '…'; }
     let mw = 0; for (const l of lines) mw = Math.max(mw, ctx.measureText(l).width);
     ctx.restore();
     return { lines, w: mw };
@@ -1472,7 +1473,7 @@
     if (!rev.card) return;
     const c = rev.card;
     code.innerHTML = `Agent <b style="color:${esc(c.color)}">${esc(c.codename)}</b><span class="q">Who is behind the disguise?</span>`;
-    nm.textContent = c.realName;
+    nm.textContent = c.realName; fitText(nm, 132, 60, innerWidthOf(nm) * 0.94);
     let st;
     if (!c.metBy) st = 'Nobody even met this agent… a true ghost 👻';
     else if (!c.identifiedBy) st = `Perfect disguise! <b>0</b> of <b>${c.metBy}</b> agent${c.metBy === 1 ? '' : 's'} who met them figured it out 🥷`;
@@ -1825,7 +1826,7 @@
   // ---------------------------------------------------------------- HUD / DOM
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let skew = 0, game = null, shownCount = -1, lastTimerTxt = '';
-  const PHASE_TITLE = { closed: 'Standing By', lobby: 'Recruitment', village: 'Village Life', interrogation: 'Interrogation', finalcall: 'Final Call', reveal: 'The Unmasking', results: 'Santa’s Results' };
+  const PHASE_TITLE = { closed: 'Standing By', lobby: 'Recruitment', village: 'Village Life', interrogation: 'Live Group Chat', finalcall: 'Final Call', reveal: 'The Unmasking', results: 'Santa’s Results' };
   const CLUE_TXT = { 1: 'Vague whispers…', 2: 'Things are getting specific…', 3: 'Dead giveaways — trust no one!' };
 
   function joinUrl(st) { return ((st && st.publicUrl) || location.origin).replace(/\/+$/, '') + '/'; }
@@ -1859,7 +1860,7 @@
 
   function updateHud(st) {
     let title = PHASE_TITLE[st.phase] || st.phase;
-    if (st.phase === 'interrogation' && st.round) title = `Interrogation · Round ${st.round.n}`;
+    if (st.phase === 'interrogation' && st.round) title = `Live Group Chat · Round ${st.round.n}`;
     $('phaseName').textContent = title;
     $('clueLvl').textContent = st.clueLevel;
     $('clueDesc').textContent = CLUE_TXT[st.clueLevel] || '';
@@ -1873,7 +1874,8 @@
     const pretty = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
     $('urlBig').textContent = pretty; $('urlSmall').textContent = pretty;
     $('lbSession').textContent = st.session ? st.session.name : '';
-    $('lbJoined').textContent = st.joined > st.agents.length ? `${st.joined - st.agents.length} more filling in their dossier…` : '';
+    const left = st.joined - st.ready;
+    $('lbJoined').textContent = st.phase !== 'lobby' || !left ? '' : st.qOpen ? `📝 ${left} still answering on their phones…` : '';
   }
 
   // banners
@@ -1961,7 +1963,20 @@
       d.style.animationDelay = ([1.0, 0.6, 0.2][i] + 1.6) + 's';
       d.innerHTML = `<b>${esc(r.realName)}</b><span>${r.score} pts</span>`;
       labels.appendChild(d);
+      const b = d.querySelector('b'); let px = 26;                       // full name on up to two lines, never cut off
+      b.style.fontSize = px + 'px'; while (px > 15 && (b.offsetHeight > px * 2.4 || b.scrollWidth > b.clientWidth)) b.style.fontSize = --px + 'px';
+      d.style.top = (parseFloat(d.style.top) + 84 - Math.max(84, d.offsetHeight)) + 'px';   // grow upward, not over the elf
     });
+    for (const b of board.querySelectorAll('.nm b')) fitText(b, 24, 14, b.clientWidth);
+  }
+  const innerWidthOf = e => e.parentElement.clientWidth;
+  /** Shrink one line of text until it fits. */
+  function fitText(e, max, min, width) {
+    e.style.fontSize = max + 'px'; e.style.whiteSpace = 'nowrap';
+    const probe = document.createElement('span'); probe.textContent = e.textContent; const cs = getComputedStyle(e);
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font};letter-spacing:${cs.letterSpacing}`; e.parentElement.appendChild(probe);
+    const w = probe.offsetWidth; probe.remove();
+    if (w > width) e.style.fontSize = Math.max(min, Math.floor(max * width / w)) + 'px';
   }
 
   function onState(st) {
@@ -1999,6 +2014,7 @@
   function connect() {
     if (typeof io !== 'function') { $('conn').classList.add('show'); setTimeout(connect, 2000); return; }
     const socket = io({ transports: ['websocket', 'polling'] });
+    window.__screenSocket = socket;   // shared with show.js (sound, announcer, promo, wall)
     socket.on('connect', () => { $('conn').classList.remove('show'); socket.emit('screen:hello'); });
     socket.on('disconnect', () => $('conn').classList.add('show'));
     socket.on('state', onState);

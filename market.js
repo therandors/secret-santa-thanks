@@ -80,7 +80,7 @@ export function attachMarket({ io: rootIo, hostKey, dataDir, publicUrl }) {
     name: { type: 'string' }, ticker: { type: 'string' }, emoji: { type: 'string' }, slogan: { type: 'string' } }, required: ['name', 'ticker', 'emoji', 'slogan'] } } }, required: ['companies'] };
   async function inventCompanies(n) {
     try {
-      const d = await generateJSON('You invent funny, family-friendly fictional companies for an office Christmas party stock-trading game in the United States, where people trade with cookies. American English. Never use real company or brand names.',
+      const d = await generateJSON('You invent funny, family-friendly fictional companies for an office Christmas party stock-trading game in the United States, where people trade with cookies. American English. Never use real company, brand or people names.',
         `Invent ${n} different fictional companies. Each: a short funny name (2-4 words), a unique 4-letter uppercase ticker, one emoji, and a one-line slogan under 45 characters. Make them silly and varied (travel, food, tech, pets, office supplies, holidays…).`, CO_SCHEMA);
       const seen = new Set(); const out = [];
       for (const c of d.companies || []) {
@@ -96,7 +96,7 @@ export function attachMarket({ io: rootIo, hostKey, dataDir, publicUrl }) {
   async function writeHeadline(c, dir, mag) {
     const tone = dir > 0 ? (mag > 0.2 ? 'very good news' : 'good news') : (mag > 0.2 ? 'very bad news' : 'bad news');
     try {
-      const d = await generateJSON('You write funny, family-friendly breaking-news headlines for a fake stock market game at an American office party. One headline, under 90 characters, no emojis, no real people or brands.',
+      const d = await generateJSON('You write funny, family-friendly breaking-news headlines for a fake stock market game at an American office party. One headline, under 90 characters, no emojis, no real people or brands. Keep bad news silly and harmless: never layoffs, pay, injuries, crime, politics or real disasters.',
         `Company: ${c.name} ("${c.slogan}"). Write a headline that is clearly ${tone} for its stock price, but make it a little silly.`, NEWS_SCHEMA, 12000);
       const h = clean(d.headline, 110); if (h.length > 10) return h;
     } catch {}

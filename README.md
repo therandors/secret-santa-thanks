@@ -6,12 +6,12 @@ A Christmas party detective game for about 50 coworkers.
 
 - Everyone gets an anonymous elf agent.
 - On the big screen, the agents roam a snowy village. They chat with each other through Gemini and drop clues about their humans.
-- Players also have short anonymous live chats on their phones in "interrogation" rounds.
+- Players also have short anonymous live group chats on their phones, in random groups of about 4. Each chat is saved on the phone, and after the results it shows who everyone was.
 - The goal is to **work out who is behind each agent**. Most correct identifications wins.
 
 | URL | Who | What |
 |---|---|---|
-| `/` | everyone's phone | join, dossier, case files, suspect board, interrogation chat, results |
+| `/` | everyone's phone | join, dossier, case files, suspect board, live group chat, results |
 | `/screen` | projector | animated village, speech bubbles, reveal show, leaderboard |
 | `/host` | you | run the game phases, test bots, Gemini status, roster |
 | `/market` … | Day 2 | Market Mayhem (see below) |
@@ -30,6 +30,22 @@ A Christmas party detective game for about 50 coworkers.
    - Secret clue on the big screen: the sender's elf quietly walks over to the recipient's elf and hands over a letter. No names are shown, so only the recipient (who knows their own elf) can spot who it was.
    - Notes written before the game are delivered when the village opens.
 6. **Guess.** Players match each agent to a real person. **The top 3 scores win.**
+
+## Before the game: company list and audience questions
+1. **Company names:** paste everyone's name into **🏢 Company names** in `/host`. Do this before starting the session: the list is remembered. Players search for their name to join and can add a nickname, shown like *Robert “Bob” Smith*. Anyone on the list can be thanked, joined or not; notes for people who never make it go on the Thank-You Wall and download when you end the session. If someone changes phones, press **📱 Switch phone** next to their name.
+2. **🙋 Audience questions** (lobby, before dossiers): click *Open question suggestions*. Everyone suggests up to 3 questions and votes 👍; the live top ideas show on the big screen. *AI: pick the top 10* lets Gemini merge duplicates, drop anything too personal and set clue levels (without Gemini: most votes win). With fewer than 10 good ideas, Gemini writes the rest; without Gemini they come from a built-in list. Everyone then answers those 10, plus department, Voice Committee, Leadership, VIP expertise and one clue of their own. Skip this step to use the built-in questions.
+3. **🎬 How-to-play intro:** a ~70-second animated explainer with voice-over on the big screen. It plays from the host button, and as the first step of auto-pilot.
+4. **📝 Send the questions:** after joining, phones show a waiting room ("You're in! Watch the big screen"). Questions appear only when the host presses *Send the questions to everyone's phone*, or when the AI picks the audience's top 10. People who join later get them straight away.
+
+## Big-screen sound
+Click once on the `/screen` page to turn on sound (browsers require a click).
+- **🎵 Christmas carols**, played live by the page: Jingle Bells, Deck the Halls, We Wish You a Merry Christmas, Silent Night and Up on the House Top. All are public domain, so there's nothing to license. The music gets quieter while the announcer speaks.
+- **🎙️ North Pole Announcer:** Gemini writes a line at key moments (village opening, clue levels, sleigh, letters, final call, surprising unmaskings, the winner). It only ever sees codenames until someone is unmasked. Spoken by ElevenLabs when `ELEVENLABS_API_KEY` is set (audio is cached, so repeats are free), otherwise by the computer's own voice.
+- The host can switch music, announcer and voice on or off and set the volume.
+- **🎅 Announcer's voice:** in `/host` → *Show & sound* → *Choose the announcer's voice*, design a jolly Santa from a description, search the ElevenLabs library, or use one of your own. The choice is saved in `data/voice.json`. Lines are performed with laughs and excitement by `eleven_v4`; if your plan or voice rejects an option, a simpler one is used automatically.
+
+## 💌 Thank-You Wall
+After the results, the big screen shows **every** thank-you note, 6 at a time (9 when there are more than 30), until all have been shown. The recipient and message are visible; the sender stays secret. The sing-along follows. The host can turn this off, or show and hide the wall by hand. **⬇️ Thank-yous for people who missed it** downloads the notes for people who weren't in the game, with sender names, so you can pass them on.
 
 ## Scoring
 | Action | Points |
@@ -54,14 +70,22 @@ In `/host`, **⏱ Auto-pilot** runs everything on timers. You can pause, skip or
 
 | Step | Minutes |
 |---|---|
+| Intro, then 📝 everyone answers the questions (skipped if you already sent them) | 1.3 + 5 |
 | Village, clue level 1 | 8 |
 | Village, clue level 2 (work clues) | 8 |
-| Live human chat round (optional, can be skipped) | 3 |
+| Live group chat round (optional, can be skipped) | 3 |
 | Clue level 3, then 🛷 Santa's sleigh | 6 |
 | Final call | 2 |
 | Unmasking (about 4.5 s per player), then leaderboard | ~4 |
 
-Add 2–3 minutes at the start for the briefing and late joins. **Open the session a day early** so everyone fills in their dossier at their desk.
+To save time, **open the session a day early and send the questions**, so everyone answers at their desk.
+
+## 🎤 The sing-along finale
+After the results and the Thank-You Wall, Santa asks everyone on the call to **unmute**, spots a few "still muted" elves and asks again, counts to three, and the room sings **Jingle Bells** (public domain) with the words lighting up on the big screen. It takes about 2 minutes. In `/host` → *Show & sound* you can start it yourself, stop it, or turn off the automatic start. It waits while the Thank-You Wall is showing.
+
+Santa sings along in his own voice and dances while photos flash up beside him. Add photos in `/host` → *Show & sound* → **📸 Photos for the sing-along**, or copy JPG/PNG files into the `photos` folder inside the data folder (`/var/lib/secret-agents/photos` on AWS). Around 10 works well; without photos, Santa takes center stage.
+
+On a video call, share the big-screen tab **with sound**. The "muted" elves are pretend: the game can't see who is really muted.
 
 ## Finishing the game
 The **🏁 Finish the game** card in `/host` lets you wrap up at any moment, or at a set clock time:
@@ -134,6 +158,7 @@ For a quick visual check, the host panel also has **+10 / +40 test bots**.
 |---|---|---|
 | `GEMINI_API_KEY` | – | from Google AI Studio. Use a paid tier: about 25 requests per minute at peak |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | (3.7 Flash is deprecated) |
+| `ELEVENLABS_API_KEY` | – | optional: announcer voice; also `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` |
 | `GEMINI_THINKING` | `LOW` | lower = faster bubbles; empty = model default |
 | `HOST_KEY` | random, printed at start | password for `/host` |
 | `PUBLIC_URL` | – | join URL shown in the QR code, e.g. `https://1-2-3-4.sslip.io` |

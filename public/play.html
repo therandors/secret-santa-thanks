@@ -224,6 +224,10 @@
         <label for="joinName" id="joinLabel">What's your real name?</label>
         <input id="joinName" class="input" autocomplete="name" maxlength="40" placeholder="First and last name">
         <div id="rosterBox" class="roster hidden" role="radiogroup" aria-labelledby="joinLabel"></div>
+        <div id="nickBox" class="hidden" style="margin-top:14px">
+          <label for="joinNick">Go by a nickname? <span class="muted" style="font-weight:400">(optional)</span></label>
+          <input id="joinNick" class="input" maxlength="20" autocomplete="off" placeholder="e.g. Bob">
+        </div>
         <p class="muted" style="margin:10px 0 14px">🔒 Only used for guessing. Nobody sees which agent is yours.</p>
         <button id="joinBtn" class="btn red block">Get my secret elf 🎅</button>
       </div>
@@ -232,6 +236,35 @@
         <b id="jcTitle" style="font-size:1.15rem"></b>
         <p class="muted" id="jcText" style="margin:6px 0 0"></p>
       </div>
+    </div>
+  </section>
+
+  <!-- ===================== AUDIENCE QUESTION ROUND ===================== -->
+  <section id="sSuggest" class="screen hidden" aria-label="Suggest questions">
+    <header class="hdr">
+      <div class="avatar sm hq" aria-hidden="true">🙋</div>
+      <div class="grow"><h1>Question Workshop</h1><div class="sub" id="sgSub">Suggest questions for everyone</div></div>
+    </header>
+    <div class="scroll chat-bg" style="padding-bottom:12px">
+      <div class="banner green" style="margin-top:14px"><span class="emoji" aria-hidden="true">🧠</span><div><b>You write the questions!</b>
+        <small>Suggest fun questions everyone will answer. Our AI picks the <span style="font-weight:800">top 10</span>, and the answers become clues in the game. 👍 your favorites!</small></div></div>
+      <div id="sgPicking" class="card hidden" style="text-align:center"><div style="font-size:2.4rem">🤖</div><b>The AI is picking the top 10…</b><div class="muted">Your dossier starts in a moment.</div></div>
+      <div id="sgList"></div>
+    </div>
+    <form class="composer" id="sgForm" style="background:var(--bg);border-top:1px solid var(--line)">
+      <div class="field"><label for="sgIn" class="sr">Your question</label><input id="sgIn" maxlength="120" autocomplete="off" placeholder="What's your go-to karaoke song?"></div>
+      <button class="send" aria-label="Suggest">➤</button>
+    </form>
+  </section>
+
+  <!-- ===================== WAITING ROOM (until the host sends the questions) ===================== -->
+  <section id="sWait" class="screen welcome hidden" aria-label="Waiting for the host">
+    <div class="hero" style="margin:auto;padding-bottom:40px" role="status">
+      <div class="logo" aria-hidden="true">🧝</div>
+      <h1 id="wtTitle">You're in!</h1>
+      <p style="font-size:1.1rem"><b>Watch the big screen 👀</b><br>Santa is about to explain the game. Your questions will pop up here when the host sends them.</p>
+      <p id="wtHere" style="display:inline-block;margin-top:18px;background:rgba(255,255,255,.14);padding:6px 14px;border-radius:99px;font-weight:700"></p>
+      <p style="font-size:.9rem">Keep this page open. No need to refresh.</p>
     </div>
   </section>
 
@@ -359,7 +392,7 @@
   const PHASE = {
     lobby:         { pill: '🎅 Lobby', title: 'Recruiting agents', text: 'Waiting for the host to open the village. Get comfy!' },
     village:       { pill: '🏘️ Village', title: 'The village is alive', text: 'Your agent is mingling. New clues arrive in Chats.' },
-    interrogation: { pill: '🔒 Interrogation', title: 'Interrogation round!', text: 'You are live with a mystery coworker.' },
+    interrogation: { pill: '👥 Group chat', title: 'Live group chat!', text: 'You are live with a few mystery coworkers.' },
     finalcall:     { pill: '⏰ Final call', title: 'FINAL CALL', text: 'Last chance to fix your guesses in Suspects.' },
     reveal:        { pill: '🎭 Unmasking', title: 'The Unmasking', text: 'All eyes on the big screen!' },
     results:       { pill: '🏆 Results', title: 'Results are in', text: 'See your rank in My agent.' },
@@ -405,7 +438,7 @@
   socket.on('toast', m => toast(m.text, m.error));
 
   function showScreen(id) {
-    for (const s of ['sWelcome', 'sOnboard', 'sMain', 'sThread']) $(s).classList.toggle('hidden', s !== id);
+    for (const s of ['sWelcome', 'sSuggest', 'sWait', 'sOnboard', 'sMain', 'sThread']) $(s).classList.toggle('hidden', s !== id);
   }
 
   // ================= connection / join =================
@@ -413,8 +446,38 @@
   socket.on('reset', () => { localStorage.clear(); location.reload(); });
   socket.on('joined', ({ token }) => store.set('token', token));
 
-  let rosterPick = null;
-  socket.on('needJoin', ({ roster, open, session, reason }) => {
+  // ----- find your name on the company list, then add a nickname if you like -----
+  let rosterPick = null, pickMode = false, findT = null, findN = 0;
+  function setPickMode(on) {
+    pickMode = on;
+    $('joinLabel').textContent = on ? 'Find your name' : "What's your real name?";
+    $('joinName').placeholder = on ? 'Type your first or last name…' : 'First and last name';
+    $('joinName').autocomplete = on ? 'off' : 'name';
+    $('rosterBox').classList.toggle('hidden', !on || !$('rosterBox').childElementCount);
+    if (on && !rosterPick && $('joinName').value.trim()) findName();
+  }
+  function pickName(n) {
+    rosterPick = n; $('nickBox').classList.toggle('hidden', !n);
+    if (n) {
+      $('rosterBox').replaceChildren(h('div', { class: 'opt', style: 'border:0' }, h('span', { 'aria-hidden': 'true' }, '✅'), h('b', {}, n), h('button', { type: 'button', class: 'btn ghost', style: 'margin-left:auto;min-height:44px', onclick: () => { pickName(null); $('joinName').focus(); findName(); } }, 'Change')));
+      $('rosterBox').classList.remove('hidden'); $('joinName').classList.add('hidden');
+    } else $('joinName').classList.remove('hidden');
+  }
+  function findName() {
+    const q = $('joinName').value, mine = ++findN;
+    socket.emit('names:find', q, r => {
+      if (mine !== findN || rosterPick || !pickMode) return;                      // an older answer, or already picked
+      const note = t => h('div', { class: 'muted', style: 'padding:12px 16px' }, t);
+      $('rosterBox').classList.toggle('hidden', !!r.short);
+      $('rosterBox').replaceChildren(...(r.names.length ? r.names.map(x => h('button', { type: 'button', class: 'opt', disabled: x.taken, onclick: () => pickName(x.name) }, h('span', { class: 'radio', 'aria-hidden': 'true' }), x.name, x.taken ? h('span', { class: 'note' }, 'already joined') : null))
+        : [note('No match. Try just your last name, or ask the host to add you.')]),
+        ...(r.more ? [note('Keep typing to see more…')] : []),
+        ...(r.names.some(x => x.taken) ? [note('Already joined on another phone? Ask the host to let you switch.')] : []));
+    });
+  }
+  $('joinName').addEventListener('input', () => { if (!pickMode) return; clearTimeout(findT); findT = setTimeout(findName, 150); });
+  socket.on('names:on', on => { if (!$('sWelcome').classList.contains('hidden')) setPickMode(on); });
+  socket.on('needJoin', ({ pick, open, session, reason }) => {
     showScreen('sWelcome');
     makeSnow();
     $('joinOpen').classList.toggle('hidden', !open);
@@ -427,47 +490,75 @@
       $('jcTitle').textContent = waiting ? 'Waiting for the host to start the game' : 'This game is already over';
       $('jcText').textContent = waiting ? 'Keep this page open. It refreshes by itself the moment the session starts.' : 'No new recruits. See you at the next party!';
     }
-    const box = $('rosterBox');
-    if (roster.length) {
-      $('joinLabel').textContent = 'Find your name';
-      $('joinName').placeholder = 'Search your name…';
-      box.classList.remove('hidden');
-      const draw = () => {
-        const q = $('joinName').value.trim().toLowerCase();
-        box.replaceChildren(...roster.filter(n => n.toLowerCase().includes(q)).slice(0, 80).map(n =>
-          h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n === rosterPick), onclick: () => { rosterPick = n; draw(); } }, h('span', { class: 'radio' }), n)));
-      };
-      $('joinName').oninput = draw; draw();
-    }
+    setPickMode(pick);
   });
   $('joinBtn').onclick = () => {
-    const name = $('rosterBox').classList.contains('hidden') ? $('joinName').value : rosterPick;
-    if (!name) return toast('Pick your name first', true);
-    socket.emit('join', { name });
+    const name = pickMode ? rosterPick : $('joinName').value;
+    if (!name) return toast(pickMode ? 'Search for your name and tap it first' : 'Type your name first', true);
+    socket.emit('join', { name, nick: pickMode ? $('joinNick').value : '' });
   };
-  $('joinName').addEventListener('keydown', e => { if (e.key === 'Enter' && $('rosterBox').classList.contains('hidden')) $('joinBtn').click(); });
+  $('joinName').addEventListener('keydown', e => { if (e.key === 'Enter' && !pickMode) $('joinBtn').click(); });
+  $('joinNick').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+  // search that ignores accents and word order: "smith bob" finds Robert “Bob” Smith
+  const fold = s => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const hit = (name, q) => { const n = fold(name); return fold(q).split(/\s+/).every(w => n.includes(w)); };
   function makeSnow() {
     const s = $('snow'); if (s.childElementCount) return;
     for (let i = 0; i < 26; i++) s.append(h('i', { style: `left:${Math.random() * 100}%;font-size:${8 + Math.random() * 14}px;animation-duration:${7 + Math.random() * 10}s;animation-delay:${-Math.random() * 15}s` }, '❄'));
   }
 
   // ================= onboarding chat =================
-  const ob = { i: 0, answers: {}, skips: 0, started: false, done: false };
+  const ob = { i: 0, answers: {}, started: false, done: false, reset: false };
+  let obIntroExtra = false;
+  function resetOnboarding() { ob.gen = (ob.gen || 0) + 1; Object.assign(ob, { i: 0, answers: {}, started: false, done: false, reset: false }); $('obMsgs').replaceChildren(); $('obQuick').replaceChildren(); $('obIn').disabled = false; $('obIn').value = ''; }
+  // ----- 🙋 suggestions -----
+  const sgRows = new Map();   // suggestion id → { row, btn }
+  function renderSuggest() {
+    const sg = me.suggest; if (!sg) return;
+    $('sgPicking').classList.toggle('hidden', !sg.picking);
+    $('sgForm').classList.toggle('hidden', !sg.open);
+    const left = sg.max - sg.mine;
+    $('sgIn').disabled = left <= 0;
+    $('sgIn').placeholder = left > 0 ? `Suggest a question (${left} left)` : 'All 3 ideas used. Now 👍 your favorites';
+    $('sgSub').textContent = `${sg.list.length} question${sg.list.length === 1 ? '' : 's'} so far`;
+    // rows are created once and updated in place: order never changes, so a tap always hits what you see
+    const box = $('sgList');
+    if (!sg.list.length) { sgRows.clear(); box.replaceChildren(h('div', { class: 'empty' }, h('div', { class: 'big' }, '💡'), 'Be the first to suggest a question!')); return; }
+    if (!sgRows.size) box.replaceChildren();
+    const ids = new Set(sg.list.map(x => x.id));
+    for (const [id, r] of sgRows) if (!ids.has(id)) { r.row.remove(); sgRows.delete(id); }
+    for (const x of sg.list) {
+      let r = sgRows.get(x.id);
+      if (!r) {
+        const btn = h('button', { type: 'button', style: 'min-height:44px;padding:8px 14px;flex:none', 'aria-label': `Vote for ${x.text}`, onclick: () => socket.emit('suggestVote', { id: x.id }) });
+        const row = h('div', { class: 'card', 'data-id': x.id, style: 'margin:8px 12px;padding:12px 14px;display:flex;gap:12px;align-items:center' },
+          h('div', { style: 'flex:1;min-width:0' }, h('b', {}, x.text), x.mine ? h('div', { class: 'muted' }, 'your idea ✨') : null), btn);
+        r = { row, btn }; sgRows.set(x.id, r); box.append(row);
+      }
+      r.btn.className = 'btn ' + (x.voted ? 'gold' : 'ghost');
+      r.btn.setAttribute('aria-pressed', String(x.voted));
+      r.btn.textContent = `👍 ${x.votes}`;
+    }
+  }
+  $('sgForm').onsubmit = e => { e.preventDefault(); const v = $('sgIn').value.trim(); if (!v) return; socket.emit('suggest', { text: v }); $('sgIn').value = ''; };
   const LEVEL_INTRO = { 1: '🟢 Easy ones first. These become vague clues.', 2: '🟡 Now your work life: department, committees, leadership. These come out in round 2.', 3: '🔴 Last few. These are the sharp clues, so make them guessable for people who know you!' };
   function obPush(node) { $('obMsgs').append(node); $('obMsgs').scrollTop = 1e9; }
   function obBot(text, cls = '') { obPush(h('div', { class: 'msg them first ' + cls }, h('span', { class: 'who', style: 'color:#d62839' }, 'Santa HQ'), text)); }
   function obMe(text) { obPush(h('div', { class: 'msg me first' }, text)); }
   function obTyping(ms) {
+    const gen = ob.gen || 0;
     return new Promise(r => { const t = h('div', { class: 'typing', 'aria-label': 'Santa HQ is typing' }, h('i'), h('i'), h('i')); obPush(t);
-      setTimeout(() => { t.remove(); r(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms); });
+      setTimeout(() => { t.remove(); if ((ob.gen || 0) !== gen) return; /* a newer dossier started: this script stops here */ r(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms); });
   }
   async function startOnboarding() {
     if (ob.started) return;
+    if (me.qsource) obIntroExtra = true;
     ob.started = true;
     Object.assign(ob.answers, me.dossier || {});
     obPush(h('div', { class: 'chip' }, '🔒 Messages are end-to-end encrypted by elves'));
     await obTyping(600); obBot(`Welcome, recruit! You are now Agent ${me.codename} 🕵️`);
     await obTyping(800); obBot(`I need ${me.questions.length} quick facts for your secret dossier. Your agent will drop them as clues while it chats. Be honest, but don't make it too obvious 😉`);
+    if (obIntroExtra) { await obTyping(500); obBot(me.qAudience >= 10 ? '🙋 Ten of these questions were suggested by YOU, the audience, and picked by our AI!' : me.qAudience ? `🙋 ${me.qAudience} of these questions came from YOU, the audience. Our AI wrote a few more!` : '🤖 Our AI wrote some fun questions just for this party!'); }
     askNext();
   }
   async function askNext() {
@@ -478,13 +569,11 @@
     if (ob.i === 0 || qs[ob.i - 1].level !== q.level) { await obTyping(500); obBot(LEVEL_INTRO[q.level]); }
     await obTyping(650);
     obBot(q.q + (q.own ? '\n(This one is in your own words. Your agent will pass it on almost word for word.)' : ''));
-    const canSkip = q.type === 'text' && !q.own && !q.required && ob.skips < 2;
-    const skipBtn = canSkip ? [h('button', { type: 'button', onclick: () => answer('') }, `Skip (${2 - ob.skips} left)`)] : [];
     if (q.type === 'text') {
       $('obIn').disabled = false;
       $('obIn').placeholder = 'e.g. ' + q.ph;
       $('obIn').value = ob.answers[q.id] || '';
-      $('obQuick').replaceChildren(...skipBtn);
+      $('obQuick').replaceChildren();
       $('obIn').focus({ preventScroll: true });
     } else if (q.type === 'multi') {
       // tap several chips, then Done
@@ -505,15 +594,15 @@
   function answer(text) {
     const q = me.questions[ob.i]; if (!q || ob.done) return;
     text = text.trim();
-    if (!text && ob.skips >= 2) return toast('Please answer this one 🙏', true);
-    if (text) { ob.answers[q.id] = text; obMe(text); } else { ob.skips++; delete ob.answers[q.id]; obMe('(skipped)'); }
+    if (!text) return toast('Please answer this one 🙏', true);
+    ob.answers[q.id] = text; obMe(text);
     ob.i++; $('obIn').value = ''; $('obIn').disabled = false; $('obQuick').replaceChildren();
     askNext();
   }
   $('obForm').onsubmit = e => {
     e.preventDefault(); if (ob.done) return;
     const q = me.questions[ob.i]; if (q && q.type !== 'text') return toast('Tap one of the answers above');
-    const v = $('obIn').value; if (!v.trim()) return toast(q?.own ? 'Write a clue about yourself' : q?.required ? 'Please type an answer for this one' : 'Type an answer or tap Skip'); answer(v);
+    const v = $('obIn').value; if (!v.trim()) return toast(q?.own ? 'Write a clue about yourself' : 'Please type an answer for this one'); answer(v);
   };
   async function finishOnboarding() {
     ob.done = true;
@@ -526,18 +615,27 @@
       h('button', { type: 'button', onclick: restartOnboarding }, '✏️ Start over'));
   }
   function restartOnboarding() {
-    Object.assign(ob, { i: 0, skips: 0, done: false }); $('obIn').disabled = false;
+    Object.assign(ob, { i: 0, done: false }); $('obIn').disabled = false;
     obPush(h('div', { class: 'chip' }, 'Starting over')); askNext();
   }
 
   // ================= main state handling =================
   socket.on('me', data => {
     me = data; skew = data.now - Date.now();
-    if (!me.dossierDone) { showScreen('sOnboard'); startOnboarding(); return; }
+    // audience question round: suggest & vote before the dossier
+    if (me.suggest && !(me.dossierDone && !me.suggest.picking && !me.suggest.open)) { showScreen('sSuggest'); renderSuggest(); ob.reset = true; return; }
+    if (me.waiting) {
+      const nick = /“(.+?)”/.exec(me.realName)?.[1] || me.realName.split(' ')[0];
+      $('wtTitle').textContent = `You're in, ${nick}! 🎄`;
+      $('wtHere').textContent = me.here > 1 ? `🎅 ${me.here} elves have joined` : '🎅 You\'re the first elf here';
+      showScreen('sWait'); ob.waited = true; return;
+    }
+    if (!me.dossierDone && ob.waited) { ob.waited = false; navigator.vibrate?.([120, 60, 120]); toast('📝 Your questions are here!'); }
+    if (!me.dossierDone) { if (ob.reset) resetOnboarding(); showScreen('sOnboard'); startOnboarding(); return; }
     if ($('sMain').classList.contains('hidden') && $('sThread').classList.contains('hidden')) showScreen(openThread ? 'sThread' : 'sMain');
 
     // round started → jump into the live chat
-    if (me.round && me.round.n !== lastRoundN) { lastRoundN = me.round.n; navigator.vibrate?.([120, 60, 120]); toast('🔒 Interrogation started — you are live!'); openChat('live'); }
+    if (me.round && me.round.n !== lastRoundN) { lastRoundN = me.round.n; navigator.vibrate?.([120, 60, 120]); toast('👥 Group chat started. You are live!'); openChat('live'); }
     if (!me.round) { lastRoundN = null; if (openThread === 'live') openChat(null); }
     if (lastPhase && lastPhase !== me.phase) {
       navigator.vibrate?.(150);
@@ -556,7 +654,7 @@
   function renderAll() {
     renderHeader(); renderChats(); renderSuspects(); renderMe();
     if (openThread) renderThread();
-    if (sheet && sheet.type !== 'thanks') renderSheet();
+    if (sheet && !sheet.type) renderSheet();
   }
 
   // ================= threads model =================
@@ -618,23 +716,37 @@
     const rows = [];
     if (me.round) {
       const r = me.round, last = r.messages[r.messages.length - 1];
-      rows.push(chatRow({ id: 'live', avatarEl: h('div', { class: 'avatar live', 'aria-hidden': 'true' }, '🔒'),
-        name: `Interrogation · Round ${r.n}`, time: 'LIVE', timeNew: true,
+      rows.push(chatRow({ id: 'live', avatarEl: h('div', { class: 'avatar live', 'aria-hidden': 'true' }, '👥'),
+        name: `Live group chat · Round ${r.n}`, time: 'LIVE', timeNew: true,
         preview: last ? (last.me ? 'You: ' : last.who ? `${last.who}: ` : '') + last.text : 'Say hi 👋',
         badge: unreadLive(), pin: true }));
     }
     const hq = hqMessages();
     rows.push(chatRow({ id: 'hq', avatarEl: h('div', { class: 'avatar hq', 'aria-hidden': 'true' }, '🎅'), name: 'Santa HQ ✔︎',
       preview: hq[hq.length - 1].text, badge: Math.max(0, hq.length - (seen.hq || 0)), pin: true }));
+    const gs = me.chats.filter(c => !q || groupTitle(c).toLowerCase().includes(q)).reverse();
+    for (const c of gs) {
+      const last = c.lines[c.lines.length - 1];
+      rows.push(chatRow({ id: 'g:' + c.eid, avatarEl: h('div', { class: 'avatar live', 'aria-hidden': 'true' }, '👥'), name: `Group chat · Round ${c.round}`, time: fmtTime(c.at),
+        preview: me.phase === 'results' ? `🎭 See who you chatted with: ${c.partners.map(truthOf).filter(Boolean).join(', ')}` : last ? (last.me ? 'You: ' : last.who ? `${last.who}: ` : '') + last.text : groupTitle(c) }));
+    }
     const ts = threads().filter(t => !q || t.agent.codename.toLowerCase().includes(q));
     for (const t of ts) {
       rows.push(chatRow({ id: t.id, avatarEl: avatar(t.agent), name: `Agent ${t.agent.codename}`,
-        time: fmtTime(t.last), preview: t.lastText || 'Met in an interrogation', badge: unread(t), guess: guessTag(t.agent) }));
+        time: fmtTime(t.last), preview: t.lastText || '👥 Met in a group chat', badge: unread(t), guess: guessTag(t.agent) }));
     }
     $('chatList').replaceChildren(...rows, ts.length ? '' : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🧝'),
       q ? 'No agent matches that search.' : 'Your agent is still looking for someone to talk to… New conversations will pop up here.'));
     const totalUnread = ts.reduce((n, t) => n + unread(t), 0) + Math.max(0, hq.length - (seen.hq || 0)) + (me.round ? unreadLive() : 0);
     $('bChats').textContent = totalUnread; $('bChats').classList.toggle('hidden', !totalUnread);
+  }
+  const groupTitle = c => c.partners.map(p => p.codename).join(', ');
+  const truthOf = p => me.suspects.find(s => s.agentId === p.agentId)?.truth;       // real name, only after the results
+  /** Who's in a group chat: codename + your guess, or the real name once everyone is unmasked. Tap to guess. */
+  function memberCards(partners) {
+    return h('div', { class: 'card', style: 'margin:6px 4px 10px;padding:8px 12px' }, h('b', {}, me.phase === 'results' ? '🎭 You were chatting with…' : '👥 In this chat'),
+      ...partners.map(p => { const s = me.suspects.find(x => x.agentId === p.agentId) || p;
+        return h('button', { type: 'button', class: 'row', style: 'min-height:52px;padding:6px 0', onclick: () => editable() ? openSheet(p.agentId) : openChat(p.agentId) }, avatar(p, 'sm'), h('span', { class: 'name', style: `flex:1;color:${p.color}` }, p.codename), guessTag(s)); }));
   }
   const unreadLive = () => me.round ? Math.max(0, me.round.messages.length - (seen['live' + me.round.n] || 0)) : 0;
   function guessTag(s) {
@@ -673,7 +785,7 @@
       const first = prev !== side + (l.who || '');
       const who = !l.me && first ? (l.who || partnerName) : (l.me && first && agentChat ? '🧝 Your agent' : null);
       out.push(h('div', { class: `msg ${side}${first ? ' first' : ''}` },
-        who ? h('span', { class: 'who', style: `color:${l.me ? '#1b8a52' : (partnerColor || '#d62839')}` }, who) : null,
+        who ? h('span', { class: 'who', style: `color:${l.me ? '#1b8a52' : (l.color || partnerColor || '#d62839')}` }, who) : null,
         l.text, l.t ? h('span', { class: 'meta' }, fmtTime(l.t)) : null));
       prev = side + (l.who || '');
     }
@@ -696,12 +808,12 @@
       markSeen('hq', count);
     } else if (openThread === 'live') {
       const r = me.round; if (!r) return openChat(null);
-      $('thAvatar').replaceChildren(h('div', { class: 'avatar sm live', 'aria-hidden': 'true' }, '🔒'));
-      $('thName').textContent = r.partners.map(p => p.codename).join(' & ');
+      $('thAvatar').replaceChildren(h('div', { class: 'avatar sm live', 'aria-hidden': 'true' }, '👥'));
+      $('thName').textContent = 'Live group chat';
       $('thGuess').classList.toggle('hidden', !editable());
-      content = [h('div', { class: 'chip date' }, `Interrogation · Round ${r.n}`),
+      content = [h('div', { class: 'chip date' }, `Live group chat · Round ${r.n}`),
         h('div', { class: 'chip' }, '🤫 Tip: don\'t say your name. It gets blurred anyway!'),
-        ...bubbles(r.messages, { partnerColor: r.partners[0]?.color })];
+        memberCards(r.partners), ...bubbles(r.messages)];
       count = r.messages.length;
       if (!footer.querySelector('#liveForm')) {
         const input = h('input', { id: 'liveIn', maxlength: 300, autocomplete: 'off', placeholder: 'Ask a sneaky question…', 'aria-label': 'Message' });
@@ -710,9 +822,17 @@
           h('form', { class: 'composer', id: 'liveForm', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; socket.emit('chat', { text: v }); input.value = ''; input.focus(); } },
             h('div', { class: 'field' }, input), h('button', { class: 'send', 'aria-label': 'Send message' }, '➤')));
       }
-      $('clueRow').replaceChildren(...r.partners.map(p => h('button', { type: 'button', disabled: r.cluesLeft <= 0,
-        onclick: () => socket.emit('clueCard', { agentId: p.agentId }) }, `🃏 Clue card on ${p.codename} · ${r.cluesLeft} left`)));
+      $('clueRow').replaceChildren(h('span', { class: 'muted', style: 'align-self:center' }, `🃏 Get a clue on (${r.cluesLeft} left):`), ...r.partners.map(p => h('button', { type: 'button', disabled: r.cluesLeft <= 0,
+        onclick: () => socket.emit('clueCard', { agentId: p.agentId }) }, p.codename)));
       markSeen('live' + r.n, count);
+    } else if (openThread?.startsWith('g:')) {
+      const c = me.chats.find(x => 'g:' + x.eid === openThread); if (!c) return openChat(null);
+      $('thAvatar').replaceChildren(h('div', { class: 'avatar sm live', 'aria-hidden': 'true' }, '👥'));
+      $('thName').textContent = `Group chat · Round ${c.round}`; $('thSub').textContent = `You, ${groupTitle(c)}`;
+      $('thGuess').classList.add('hidden');
+      const real = new Map(c.partners.map(p => [p.codename, truthOf(p)]));
+      content = [h('div', { class: 'chip date' }, fmtTime(c.at)), memberCards(c.partners), ...bubbles(c.lines.map(l => real.get(l.who) ? { ...l, who: `${l.who} · ${real.get(l.who)}` } : l)), h('div', { class: 'chip' }, c.lines.length ? 'This chat has ended' : 'Nobody said anything 🤫')];
+      footer.replaceChildren();
     } else {
       const t = threads().find(x => x.id === openThread);
       if (!t) return openChat(null);
@@ -738,13 +858,12 @@
               h('span', { class: 'muted', style: 'color:#7a2a40' }, 'Who did you help? Work out who sent it, then guess!'), h('span', { class: 'meta' }, fmtTime(f.at))));
         } else if (f.kind === 'gift') {
           content.push(h('div', { class: 'msg gold' }, f.lines[0].text, h('span', { class: 'meta' }, fmtTime(f.at))));
-        } else {
-          content.push(h('div', { class: 'chip date' }, `🔒 Interrogation · ${fmtTime(f.at)}`));
-          content.push(...bubbles(f.lines, { partnerName: a.codename, partnerColor: a.color }));
         }
         count += f.lines.length;
       }
-      if (!t.files.length) content.push(h('div', { class: 'chip' }, 'You met this agent in a live interrogation that is still going on.'));
+      for (const c of me.chats.filter(c => c.partners.some(p => p.agentId === a.agentId)))
+        content.push(h('button', { type: 'button', class: 'btn ghost', style: 'align-self:center;margin:8px 0', onclick: () => openChat('g:' + c.eid) }, `👥 You chatted together in round ${c.round} ›`));
+      if (!content.length) content.push(h('div', { class: 'chip' }, 'You are in a live group chat with this agent right now.'));
       if (!editable()) footer.replaceChildren();
       else {
         // ask box is built once per thread so typing survives live updates
@@ -771,9 +890,15 @@
     box.dataset.thread = openThread;
   }
   $('thGuess').onclick = () => {
-    if (openThread === 'live') { const p = me.round?.partners; if (p?.length) openSheet(p[0].agentId); }
+    if (openThread === 'live') { const p = me.round?.partners; if (p?.length === 1) openSheet(p[0].agentId); else if (p?.length) pickSuspect(p); }
     else if (openThread && openThread !== 'hq') openSheet(openThread);
   };
+  // in a group: first choose which agent you want to guess
+  function pickSuspect(partners) {
+    sheet = { type: 'pick' };
+    $('sheetHost').replaceChildren(h('div', { class: 'scrim', onclick: closeSheet }), h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Who do you want to guess?' },
+      h('div', { class: 'grab', 'aria-hidden': 'true' }), h('h2', {}, '🕵️ Who do you want to guess?'), h('div', { style: 'padding:0 12px 16px' }, memberCards(partners))));
+  }
 
   // ================= guess sheet =================
   function openSheet(agentId) {
@@ -796,34 +921,39 @@
 
   // ----- 💌 thank-you note sheet -----
   function openThanksSheet() {
-    const sentTo = new Set(me.thanks.sent.map(n => n.toName));
+    const sentTo = new Set(me.thanks.sent.flatMap(n => [n.toName, n.key]));
     sheet = { type: 'thanks', nameId: null };
     const list = h('div', { class: 'scroll', role: 'radiogroup', 'aria-label': 'Who do you want to thank?', style: 'max-height:34vh' });
     const search = h('input', { class: 'input', placeholder: 'Search names…', 'aria-label': 'Search names', oninput: () => draw() });
     const note = h('textarea', { class: 'input', maxlength: 200, rows: 3, 'aria-label': 'Your thank-you note', placeholder: 'Thanks for staying late to help me fix the payroll export! 🙏', style: 'resize:none' });
     const sendBtn = h('button', { class: 'btn red', onclick: () => {
-      if (!sheet.nameId) return toast('Pick who to thank', true);
+      if (!sheet.nameId && !sheet.absent) return toast('Pick who to thank', true);
       if (note.value.trim().length < 5) return toast('Write a few words of thanks', true);
-      socket.emit('thank', { nameId: sheet.nameId, text: note.value }); closeSheet();
+      socket.emit('thank', sheet.absent ? { absentName: sheet.absent, text: note.value } : { nameId: sheet.nameId, text: note.value }); closeSheet();
     } }, '💌 Send');
     function draw() {
-      const q = search.value.trim().toLowerCase();
-      list.replaceChildren(...me.names.filter(n => n.name.toLowerCase().includes(q)).map(n => h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n.nameId === sheet.nameId),
-        disabled: sentTo.has(n.name), onclick: () => { sheet.nameId = n.nameId; draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }), n.name, sentTo.has(n.name) ? h('span', { class: 'note' }, 'already thanked') : null)));
+      const q = search.value.trim();
+      // one A–Z list: people in the game and everyone else in the company
+      const rows = [...me.names.map(n => [n.name, inGame(n)]), ...(me.thanks.absent || []).map(n => [n, waiting(n)])].filter(([n]) => hit(n, q)).sort((a, b) => a[0].localeCompare(b[0]));
+      list.replaceChildren(...(rows.length ? rows.map(r => r[1]) : [h('div', { class: 'muted', style: 'padding:12px 16px' }, 'No match. Try just their last name.')]));
     }
+    function inGame(n) { return h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n.nameId === sheet.nameId),
+        disabled: sentTo.has(n.name), onclick: () => { sheet.nameId = n.nameId; sheet.absent = null; draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }), n.name, sentTo.has(n.name) ? h('span', { class: 'note' }, 'already thanked') : null); }
+    function waiting(n) { return h('button', { class: 'opt', role: 'radio', 'aria-checked': String(sheet.absent === n),
+          disabled: sentTo.has(n), onclick: () => { sheet.absent = n; sheet.nameId = null; draw(); } }, h('span', { class: 'radio', 'aria-hidden': 'true' }), n, h('span', { class: 'note' }, sentTo.has(n) ? 'already thanked' : 'not here yet')); }
     $('sheetHost').replaceChildren(
       h('div', { class: 'scrim', onclick: closeSheet }),
       h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tsTitle' },
         h('div', { class: 'grab', 'aria-hidden': 'true' }),
         h('h2', { id: 'tsTitle' }, '💌 Who do you want to thank?'),
-        h('p', { class: 'hint' }, 'They see your note from your agent, not from you. Mention something they would remember!'),
+        h('p', { class: 'hint' }, 'They see your note from your agent, not from you. You can thank anyone in the company, even people who haven\'t joined. At the end, every note also appears on the big screen\'s 💌 Thank-You Wall, without your name.'),
         h('div', { style: 'padding:4px 16px' }, search), list,
         h('div', { style: 'padding:8px 16px 0' }, note),
         h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: closeSheet }, 'Cancel'), sendBtn)));
     draw();
     setTimeout(() => search.focus({ preventScroll: true }), 50);
   }
-  $('thanksBtn').onclick = () => { if (me.names.length) openThanksSheet(); else toast('Nobody else has joined yet. Try again in a minute!'); };
+  $('thanksBtn').onclick = () => { if (me.names.length || me.thanks.absent?.length) openThanksSheet(); else toast('Nobody else has joined yet. Try again in a minute!'); };
   function renderSheet() {
     const s = me.suspects.find(x => x.agentId === sheet.agentId);
     if (!s || !editable()) return closeSheet();
@@ -831,8 +961,8 @@
     $('sheetTitle').textContent = `Who is ${s.codename}?`;
     $('sheetSub').textContent = s.locked ? 'This guess is locked 🔒' : 'Tap a name. You can change it until you lock it.';
     const assigned = new Map(me.suspects.filter(x => x.guess && x.agentId !== s.agentId).map(x => [x.guess, x.codename]));
-    const q = sheet.q.trim().toLowerCase();
-    $('sheetList').replaceChildren(...me.names.filter(n => n.name.toLowerCase().includes(q)).map(n =>
+    const q = sheet.q.trim();
+    $('sheetList').replaceChildren(...me.names.filter(n => hit(n.name, q)).map(n =>
       h('button', { class: 'opt', role: 'radio', 'aria-checked': String(n.nameId === s.guess), disabled: s.locked,
         onclick: () => socket.emit('guess', { agentId: s.agentId, nameId: n.nameId === s.guess ? null : n.nameId }) },
         h('span', { class: 'radio', 'aria-hidden': 'true' }), n.name, assigned.has(n.nameId) ? h('span', { class: 'note' }, `on ${assigned.get(n.nameId)}`) : null)));
@@ -864,7 +994,7 @@
           h('div', { class: 'bottom' }, guessTag(s) || h('span', { class: 'preview' }, '—'), h('span', { class: 'preview' }, ''),
             h('span', { class: 'time', 'aria-hidden': 'true' }, editable() && !s.locked ? 'Tap to guess ›' : '›')))));
     }
-    $('suspectList').replaceChildren(...(out.length ? out : [h('div', { class: 'empty' }, h('div', { class: 'big' }, '🕵️'), 'No suspects yet. Agents appear here once your agent meets them or you interrogate them.')]));
+    $('suspectList').replaceChildren(...(out.length ? out : [h('div', { class: 'empty' }, h('div', { class: 'big' }, '🕵️'), 'No suspects yet. Agents appear here once your agent meets them or you meet them in a group chat.')]));
     const n = editable() ? open.length : 0;
     $('bSuspects').textContent = n; $('bSuspects').classList.toggle('hidden', !n);
   }
@@ -874,7 +1004,7 @@
   function renderThanks() {
     const t = me.thanks, open = !['reveal', 'results'].includes(me.phase);
     $('thanksList').replaceChildren(...t.sent.map(n => h('div', { class: 'note-sent' },
-      h('b', {}, `To ${n.toName}`), h('span', { class: 'muted' }, n.delivered ? ' · ✓ delivered' : ' · ⏳ delivered when the village opens'), h('div', {}, n.text))));
+      h('b', {}, `To ${n.toName}`), h('span', { class: 'muted' }, n.absent ? ' · 💌 waiting for them to join' : n.delivered ? ' · ✓ delivered' : ' · ⏳ delivered when the village opens'), h('div', {}, n.text))));
     const left = t.max - t.sent.length;
     $('thanksBtn').disabled = left <= 0 || !open;
     $('thanksBtn').textContent = left <= 0 ? '💌 All notes sent' : `💌 Write a thank-you note (${left} left · +${t.points} pts each)`;

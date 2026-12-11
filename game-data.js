@@ -2,7 +2,7 @@
 
 // level   = which clue level unlocks this fact (1 vague → 3 sharp).
 // type    = text | yesno   (choice/multi are still supported by the code but unused)
-// required = must be answered (text questions are otherwise skippable, up to 2)
+// every question must be answered
 // own     = a clue the player writes about themselves; agents deliver it almost word for word
 // clue(a) = plain-English phrasing used by clue cards, golden clues and the offline fallback.
 export const QUESTIONS = [
@@ -16,7 +16,7 @@ export const QUESTIONS = [
   { id: 'clue1', level: 1, type: 'text', own: true, q: '✍️ Write an EASY clue about yourself', ph: 'I am the first one in the office every morning',
     clue: a => `says: "${a}"` },
   // ---- level 2 · work, broad ----
-  { id: 'department', level: 2, type: 'text', required: true, q: 'Which department are you representing?', ph: 'QA',
+  { id: 'department', level: 2, type: 'text', q: 'Which department are you representing?', ph: 'QA',
     clue: a => `works in ${a}` },
   { id: 'voice', level: 2, type: 'yesno', q: 'Are you in the Voice Committee?',
     clue: a => (a === 'Yes' ? 'is in the Voice Committee' : 'is not in the Voice Committee') },
@@ -25,7 +25,7 @@ export const QUESTIONS = [
   { id: 'clue2', level: 2, type: 'text', own: true, q: '✍️ Write a MEDIUM clue about yourself', ph: 'My desk has more plants than the lobby',
     clue: a => `says: "${a}"` },
   // ---- level 3 · sharp ----
-  { id: 'expertise', level: 3, type: 'text', required: true, q: 'Your VIP expertise: which modules do you know best?', ph: 'Payroll, Utility Billing',
+  { id: 'expertise', level: 3, type: 'text', q: 'Your VIP expertise: which modules do you know best?', ph: 'Payroll, Utility Billing',
     clue: a => `is the go-to person for ${a} in VIP` },
   { id: 'known', level: 3, type: 'text', q: 'Something coworkers know you for (habit, catchphrase, desk item…)', ph: 'Always carrying a giant water bottle',
     clue: a => `is known at work for: ${a}` },
@@ -34,6 +34,36 @@ export const QUESTIONS = [
   { id: 'clue3', level: 3, type: 'text', own: true, q: '✍️ Write a HARD clue: only people who really know you will get it', ph: 'I once fixed production from a wedding',
     clue: a => `says: "${a}"` },
 ];
+
+// Used to reach 10 questions when the audience suggests fewer and Gemini is unavailable.
+export const FILLER_QUESTIONS = [
+  { q: "What's your go-to karaoke song?", level: 1, ph: "Livin' on a Prayer, badly" }, { q: 'What snack is always at your desk?', level: 2, ph: 'Emergency pretzels' },
+  { q: "What's the first job you ever had?", level: 3, ph: 'Scooping ice cream' }, { q: 'What show could you quote all day?', level: 1, ph: 'The Office' },
+  { q: 'How do you start a perfect Saturday?', level: 2, ph: 'Pancakes and zero alarms' }, { q: "What's your hidden talent?", level: 3, ph: 'I can juggle oranges' },
+  { q: 'Beach, mountains or couch?', level: 1, ph: 'Couch with a mountain view' }, { q: "What's the best gift you've ever received?", level: 2, ph: 'A label maker' },
+  { q: 'What do coworkers always ask you for help with?', level: 3, ph: 'Spreadsheet formulas' }, { q: 'Which holiday cookie are you?', level: 1, ph: 'Gingerbread: spicy but sweet' },
+  { q: "What's the best trip you've ever taken?", level: 2, ph: 'A road trip to the Grand Canyon' }, { q: 'What would surprise people most about you?', level: 3, ph: 'I was in a marching band' },
+];
+
+// ---------- audience question round ----------
+// After the AI picks the audience's top 10, a session uses: 4 work questions + those 10 + one self-written clue.
+export const WORK_IDS = ['department', 'voice', 'leadership', 'expertise'];
+/** Build the stored (JSON-safe) question set for a session from the AI's picks [{ q, level, ph }]. */
+export function buildQuestionSet(picks) {
+  const aud = picks.slice(0, 10).map((x, i) => ({ id: `aq${i + 1}`, level: [1, 2, 3].includes(x.level) ? x.level : (i % 3) + 1, type: 'text', audience: true, ai: !!x.ai, q: x.q, ph: x.ph || '' }));
+  const all = [...aud.filter(q => q.level === 1), { id: 'department' }, { id: 'voice' }, { id: 'leadership' }, ...aud.filter(q => q.level === 2), { id: 'expertise' }, ...aud.filter(q => q.level === 3),
+    { id: 'clue1', level: 3, q: '✍️ Write one clue about yourself that only people who know you would get' }];
+  return all;
+}
+/** Stored questions → full question objects (defaults looked up by id, clue phrasing attached). */
+export function hydrateQuestions(stored) {
+  if (!stored?.length) return QUESTIONS;
+  return stored.map(sq => {
+    const base = QUESTIONS.find(q => q.id === sq.id);
+    if (base && !sq.audience) return { ...base, ...sq, clue: base.clue };
+    return { type: 'text', ...sq, clue: a => `answered "${sq.q}" with: ${a}` };
+  });
+}
 
 // Host can edit these per session in /host.
 export const DEFAULT_OPTIONS = {
@@ -86,13 +116,14 @@ const BOT_ANSWERS = {
 
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 
-export function botDossier(options = DEFAULT_OPTIONS) {
+const BOT_GENERIC = ['Coffee, always coffee', 'My grandma’s pie', 'The beach at sunrise', 'A very loud alarm clock', 'Karaoke night', 'My cat', 'Road trips', 'Pancakes for dinner', 'Getting lost in Costco', 'The Office reruns'];
+export function botDossier(options = DEFAULT_OPTIONS, questions = QUESTIONS) {
   const d = {};
-  for (const q of QUESTIONS) {
+  for (const q of questions) {
     if (q.type === 'yesno') d[q.id] = Math.random() < 0.2 ? 'Yes' : 'No';
     else if (q.type === 'choice') d[q.id] = pick(options[q.options]);
     else if (q.type === 'multi') { const v = [...new Set([pick(options[q.options]), pick(options[q.options])])]; d[q.id] = (v.length > 1 ? v.filter(x => x !== 'None') : v).join(', '); }
-    else d[q.id] = pick(BOT_ANSWERS[q.id]);
+    else d[q.id] = pick(BOT_ANSWERS[q.id] || BOT_GENERIC);
   }
   return d;
 }

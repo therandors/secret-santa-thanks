@@ -170,13 +170,64 @@
           </div>
         </section>
 
+        <!-- AUDIENCE QUESTIONS -->
+        <section class="card" id="sgCard" aria-labelledby="sgTitle">
+          <h2 id="sgTitle">🙋 Audience questions <span class="muted">(lobby, before dossiers)</span></h2>
+          <p class="muted" style="margin-top:-6px">Everyone who joins suggests questions on their phone and votes 👍. The AI merges duplicates, drops anything too personal and picks the <b>top 10</b>. Fewer than 10 ideas? The AI writes the rest. Everyone then answers those 10, plus department, Voice Committee, Leadership, VIP expertise and one clue of their own.</p>
+          <div id="sgBtns"></div>
+          <div id="sgInfo" class="muted" style="margin:8px 0"></div>
+          <div id="sgItems" style="max-height:260px;overflow:auto"></div>
+        </section>
+
+        <!-- SHOW & SOUND -->
+        <section class="card" aria-labelledby="shTitle">
+          <h2 id="shTitle">🎙️ Show &amp; sound <span class="muted">(big screen)</span></h2>
+          <button class="btn green" id="promoBtn">🎬 Play the how-to-play intro</button>
+          <button class="btn gold" id="singBtn">🎤 Start the Jingle Bells sing-along</button>
+          <button class="btn" id="singStop">⏹ Stop singing</button>
+          <button class="btn" id="wallBtn">💌 Show the Thank-You Wall</button>
+          <button class="btn" id="wallDl">⬇️ Thank-yous for people who missed it</button>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:12px">
+            <label><input type="checkbox" id="auMusic"> 🎵 Christmas carols</label>
+            <label><input type="checkbox" id="auComm"> 🎙️ Announcer</label>
+            <label><input type="checkbox" id="auVoice"> 🔊 Voice</label>
+            <label><input type="checkbox" id="auWall"> 💌 Thank-You Wall plays by itself after the results</label>
+            <label><input type="checkbox" id="auSing"> 🎤 Then the sing-along starts by itself</label>
+            <label style="display:flex;align-items:center;gap:8px">Volume <input type="range" id="auVol" min="0" max="100" style="width:140px"></label>
+          </div>
+          <p class="muted" id="ttsInfo" style="margin:10px 0 0"></p>
+          <details id="phBox" style="margin-top:10px">
+            <summary>📸 Photos for the sing-along <span class="muted" id="phCount"></span></summary>
+            <p class="muted">These flash up beside the dancing Santa while everyone sings Jingle Bells. About 10 works well (up to 30). Location data is removed when you add them here.</p>
+            <label class="btn green" style="display:inline-block;cursor:pointer">➕ Add photos<input type="file" id="phAdd" accept="image/*" multiple class="sr"></label>
+            <span class="muted" id="phMsg" role="status"></span>
+            <div id="phList" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div>
+          </details>
+          <details id="vcBox" style="margin-top:10px" hidden>
+            <summary>🎅 Choose the announcer's voice</summary>
+            <p class="muted">Listen first, then press <b>Use</b>. It's remembered for future sessions too.</p>
+            <label class="muted" for="vcDesc">Design your own from a description</label>
+            <textarea id="vcDesc" style="min-height:84px"></textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+              <button class="btn green" id="vcDesign">✨ Design this voice</button>
+              <button class="btn" id="vcMine">My voices</button>
+              <input id="vcQ" class="search" style="max-width:180px" value="santa" aria-label="Search the voice library">
+              <button class="btn" id="vcSearch">🔍 Search library</button>
+              <button class="btn" id="vcTest">▶ Hear the current voice</button>
+            </div>
+            <div id="vcMsg" class="muted" role="status"></div>
+            <div id="vcList" style="max-height:320px;overflow:auto"></div>
+          </details>
+          <p class="muted" style="margin:6px 0 0">Click once on the big-screen page to turn on its sound: browsers require a click first.</p>
+        </section>
+
         <!-- AUTO-PILOT -->
         <section class="card" aria-labelledby="apTitle">
           <h2 id="apTitle">⏱ Auto-pilot · the 40-minute show</h2>
           <div id="apIdle">
             <p class="muted" style="margin-top:-6px">One click runs everything on timers: clue levels 1→2→3, an optional live chat round, Santa's sleigh, final call, the unmasking and the leaderboard. You can pause or skip any step.</p>
             <ol class="steps" id="apPlan"></ol>
-            <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="apSkipRound"> Skip the live human chat round (saves 3 min)</label>
+            <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="apSkipRound"> Skip the live group chat round (saves 3 min)</label>
             <button class="btn green" id="apStart" style="font-size:1.05rem">▶ Start auto-pilot</button>
           </div>
           <div id="apRun" hidden>
@@ -268,12 +319,15 @@
         </section>
 
 
-        <section class="card">
-          <details>
-            <summary>📝 Attendee roster (optional)</summary>
-            <p class="muted">One name per line. When set, players search and tap their name instead of typing it, which avoids typos in guesses.</p>
+        <section class="card" id="rosCard">
+          <details id="rosBox">
+            <summary>🏢 Company names (everyone) <span id="rosterCount"></span></summary>
+            <p class="muted">Paste <b>everyone in the company</b>, one name per line, <b>before people join</b>. Players search for their own name here to join, and can send thank-yous to <b>anyone</b> on the list, even people who never join. It's remembered for future sessions.</p>
             <textarea id="roster" aria-label="Roster, one name per line"></textarea>
-            <button class="btn green" id="rosterBtn" style="margin-top:8px">Save roster</button>
+            <button class="btn green" id="rosterBtn" style="margin-top:8px">Save names</button>
+            <div id="rosMsg" role="status" style="margin-top:8px"></div>
+            <div id="rosOff" class="llm-bad" style="margin-top:8px;font-weight:500"></div>
+            <div id="rosAbsent" class="muted" style="margin-top:8px"></div>
           </details>
         </section>
 
@@ -299,9 +353,9 @@
   $('screenLink').href = '/screen'; $('phoneLink').href = '/';
 
   const PH = {
-    lobby: ['🎅', 'Lobby', 'Players are joining and filling in dossiers.'],
+    lobby: ['🎅', 'Lobby', 'Players are joining.'],
     village: ['🏘️', 'Village', 'Agents are mingling and dropping clues.'],
-    interrogation: ['🔒', 'Interrogation', 'Players are chatting live in anonymous pairs.'],
+    interrogation: ['👥', 'Live group chat', 'Players are chatting live in anonymous groups of about 4.'],
     finalcall: ['⏰', 'Final call', 'Last chance to fix guesses.'],
     reveal: ['🎭', 'The Unmasking', 'Revealing agents on the big screen.'],
     results: ['🏆', 'Results', 'Leaderboard and awards are on screen.'],
@@ -309,12 +363,14 @@
 
   // Run of show: each step knows when it's done and how to run it
   const STEPS = [
-    { label: 'Open the village (clue level 1)', hint: 'Agents start mingling with vague clues.', run: () => { cmd('clue', { level: 1 }); cmd('village'); }, done: s => s.phase !== 'lobby' },
-    { label: 'Interrogation round 1', hint: 'Random anonymous pairs chat on their phones.', mins: 3, run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 1 || s.round?.n >= 1 || late(s) },
+    { label: '🎬 Play the how-to-play intro', hint: 'Everyone watches the big screen (about 70 seconds). Phones wait.', run: () => { cmd('promo'); toast('🎬 Playing on the big screen (about 70 seconds)'); }, done: s => s.promoPlayed || s.qOpen },
+    { label: '📝 Send the questions to everyone\'s phone', hint: 'Phones wait until you press this. Want the audience to write the questions? Use 🙋 Audience questions instead: they go out by themselves once the AI picks.', run: () => { cmd('questions:open'); }, done: s => s.qOpen },
+    { label: 'Open the village (clue level 1)', hint: 'Agents start mingling with vague clues.', run: () => { const left = st.players.filter(p => !p.ready).length; if (left && !confirm(`${left} player(s) haven't finished their questions yet. Open the village anyway? They can still finish and join in.`)) return; cmd('clue', { level: 1 }); cmd('village'); }, done: s => s.phase !== 'lobby' },
+    { label: 'Live group chat · round 1', hint: 'Random anonymous groups of about 4 chat on their phones.', mins: 3, run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 1 || s.round?.n >= 1 || late(s) },
     { label: 'Raise to clue level 2', hint: 'Clues get more specific.', run: () => cmd('clue', { level: 2 }), done: s => s.clueLevel >= 2 || late(s) },
-    { label: 'Interrogation round 2', mins: 3, hint: 'New random pairs.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 2 || s.round?.n >= 2 || late(s) },
+    { label: 'Live group chat · round 2', mins: 3, hint: 'New random groups.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 2 || s.round?.n >= 2 || late(s) },
     { label: 'Raise to clue level 3', hint: 'Sharp clues: hometown, habits, work moments.', run: () => cmd('clue', { level: 3 }), done: s => s.clueLevel >= 3 || late(s) },
-    { label: 'Interrogation round 3', mins: 3, hint: 'Last live round.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 3 || s.round?.n >= 3 || late(s) },
+    { label: 'Live group chat · round 3', mins: 3, hint: 'Last live round.', run: m => cmd('round:start', { minutes: m }), done: s => s.roundsPlayed >= 3 || s.round?.n >= 3 || late(s) },
     { label: 'Final call', mins: 2, hint: 'Countdown, then guesses lock automatically.', run: m => cmd('finalcall', { minutes: m }), done: s => ['finalcall', 'reveal', 'results'].includes(s.phase) },
     { label: 'Start the Unmasking', hint: 'Turn on auto-play, or press Next for each agent.', run: () => cmd('reveal'), done: s => ['reveal', 'results'].includes(s.phase) },
     { label: 'Show leaderboard & awards', hint: 'The grand finale 🎆', run: () => cmd('results'), done: s => s.phase === 'results' },
@@ -366,7 +422,7 @@
   $('botsRemove').onclick = () => cmd('bots:remove');
   $('roundEndBtn').onclick = () => cmd('round:end');
   $('autoBtn').onclick = () => cmd('reveal:auto');
-  const PLAN = [['Village · clue level 1', 8], ['Village · clue level 2 (work clues)', 8], ['Live human chat round', 3], ['Clue level 3 + 🛷 Santa’s sleigh', 6], ['Final call', 2], ['The Unmasking → leaderboard', 4]];
+  const PLAN = [['🎬 How-to-play intro', 1.3], ['📝 Everyone answers the questions', 5], ['Village · clue level 1', 8], ['Village · clue level 2 (work clues)', 8], ['Live group chat round', 3], ['Clue level 3 + 🛷 Santa’s sleigh', 6], ['Final call', 2], ['The Unmasking → leaderboard', 4]];
   $('apPlan').replaceChildren(...PLAN.map(([l, m]) => Object.assign(document.createElement('li'), { textContent: `${l} · ${m} min` })));
   $('apStart').onclick = () => cmd('autopilot:start', { skipRound: $('apSkipRound').checked });
   $('apPause').onclick = () => cmd('autopilot:pause');
@@ -387,7 +443,11 @@
       return li;
     }));
   }
-  $('rosterBtn').onclick = () => { cmd('roster', { text: $('roster').value }); toast('Roster saved ✓'); };
+  $('rosterBtn').onclick = () => { cmd('roster', { text: $('roster').value }); };
+  socket.on('host:roster', ({ names, twice }) => {
+    $('roster').value = names.join('\n'); toast(`Saved ${names.length} names ✓`);
+    $('rosMsg').textContent = `✅ ${names.length} names saved.` + (twice.length ? ` ⚠️ Listed twice, kept once: ${twice.join(', ')}. If those are two different people, add something to tell them apart, like “${twice[0]} (QA)”.` : '');
+  });
   $('sessName').value = `Christmas Party ${new Date().getFullYear()}`;
   $('startForm').onsubmit = e => { e.preventDefault(); cmd('session:start', { name: $('sessName').value }); };
   // ----- 🏁 finish controls -----
@@ -430,6 +490,85 @@
   // ----- 📚 past results viewer -----
   let pendingView = null;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // ----- 🙋 questions, 🎙️ sound, 💌 wall -----
+  $('singBtn').onclick = () => { cmd('sing'); toast('🎤 Starting on the big screen (about 2 minutes)'); };
+  $('singStop').onclick = () => cmd('sing:stop');
+  $('promoBtn').onclick = () => { cmd('promo'); toast('🎬 Playing on the big screen (about 70 seconds)'); };
+  $('wallBtn').onclick = () => cmd('wall', { on: !(st?.wall?.on) });
+  $('wallDl').onclick = () => cmd('wall:download');
+  for (const [id, k] of [['auMusic', 'music'], ['auComm', 'commentary'], ['auVoice', 'voice'], ['auSing', 'sing'], ['auWall', 'wall']]) $(id).onchange = e => cmd('audio', { [k]: e.target.checked });
+  $('auVol').onchange = e => cmd('audio', { volume: e.target.value / 100 });
+  // 📸 sing-along photos: shrunk in the browser first, which also drops GPS and camera data
+  const phApi = (p = '', o = {}) => fetch('/host/photos' + p, { ...o, headers: { 'x-host-key': sessionStorage.getItem('sa_host') || '', ...(o.headers || {}) } }).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not save'); return j; });
+  function phShow(list) {
+    $('phCount').textContent = list.length ? `· ${list.length}` : '· none yet';
+    $('phList').replaceChildren(...list.map((p, i) => { const d = document.createElement('div'); d.style.cssText = 'position:relative'; const im = new Image(); im.src = '/photos/' + p.id; im.alt = `Photo ${i + 1}`; im.style.cssText = 'height:84px;border-radius:8px;display:block';
+      const x = document.createElement('button'); x.className = 'btn'; x.textContent = '✕'; x.setAttribute('aria-label', `Remove photo ${i + 1}`); x.style.cssText = 'position:absolute;top:4px;right:4px;padding:2px 9px;min-height:0'; x.onclick = () => phApi('/' + p.id, { method: 'DELETE' }).then(phShow).catch(e => toast(e.message, true)); d.append(im, x); return d; }));
+  }
+  socket.on('host:ok', () => phApi().then(phShow).catch(() => {}));
+  $('phAdd').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; let bad = 0, done = 0, why = '';
+    for (const f of files) {
+      $('phMsg').textContent = `Adding ${++done} of ${files.length}…`;
+      try {
+        const url = URL.createObjectURL(f), im = new Image(); im.src = url; await im.decode();
+        const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        phShow(await phApi('', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await new Promise(r => c.toBlob(r, 'image/jpeg', .86)) }));
+      } catch (err) { bad++; why = err.name === 'EncodingError' ? 'this browser can\'t open that format; try JPG or PNG' : err.message; }
+    }
+    $('phMsg').textContent = `✅ ${files.length - bad} added` + (bad ? ` · ⚠️ ${bad} skipped (${why})` : '');
+  };
+  // 🎅 voice picker
+  $('vcDesc').value = 'A warm, booming, jolly Santa Claus in his sixties with an American accent. Big-hearted and full of belly laughs, he hosts a Christmas party like a thrilled game show announcer: energetic, joyful, playful and celebratory. Clear, studio-quality audio.';
+  let vcAudio = null;
+  const vcPlay = url => { vcAudio?.pause(); vcAudio = new Audio(url); vcAudio.play().catch(() => toast('Could not play that sample', true)); };
+  let vcBusy = false;
+  function vcAsk(op, args, wait, done) {
+    if (vcBusy) return; vcBusy = true; $('vcMsg').textContent = wait;
+    const end = r => { vcBusy = false; if (r?.error) { $('vcMsg').textContent = '⚠️ ' + r.error; return; } $('vcMsg').textContent = ''; done(r); };
+    socket.timeout(120000).emit('host:voice', { op, ...args }, (err, r) => end(err ? { error: 'No answer from the server' } : r));
+  }
+  const vcChosen = r => { $('vcMsg').textContent = `✅ ${r.voice} is your announcer`; vcPlay(r.url); };
+  function vcRow(title, about, preview, use) {
+    const d = document.createElement('div'); d.style.cssText = 'display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)';
+    const t = document.createElement('div'); t.style.cssText = 'flex:1;min-width:0'; const b = document.createElement('b'); b.textContent = title; const m = document.createElement('div'); m.className = 'muted'; m.textContent = about; t.append(b, m);
+    const btn = (label, cls, fn) => { const x = document.createElement('button'); x.className = 'btn ' + cls; x.textContent = label; x.onclick = fn; return x; };
+    d.append(t); if (preview) d.append(btn('▶', '', () => vcPlay(preview))); d.append(btn('Use', 'gold', use)); return d;
+  }
+  const vcVoices = r => $('vcList').replaceChildren(...(r.voices.length ? r.voices.map(v => vcRow(v.name, v.about + (v.rate > 1 ? ` · costs ${v.rate}× credits` : ''), v.preview, () => vcAsk('use', { id: v.id, name: v.name, owner: v.owner }, '🎅 Setting the voice…', vcChosen)))
+    : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'No voices found' })]));
+  $('vcMine').onclick = () => vcAsk('mine', {}, 'Loading your voices…', vcVoices);
+  $('vcSearch').onclick = () => vcAsk('search', { text: $('vcQ').value }, 'Searching…', vcVoices);
+  $('vcTest').onclick = () => vcAsk('test', {}, '🎙️ One moment…', r => { $('vcMsg').textContent = `Current voice: ${r.voice}`; vcPlay(r.url); });
+  $('vcDesign').onclick = () => {
+    if (!confirm('Design new voice samples? This uses some ElevenLabs credits.')) return;
+    const description = $('vcDesc').value;
+    vcAsk('design', { description }, '✨ Designing… this can take up to a minute', r => $('vcList').replaceChildren(...r.previews.map((p, i) => vcRow(`Design ${i + 1}`, 'Made from your description', p.url, () => vcAsk('save', { gid: p.gid, description }, '🎅 Saving your voice…', vcChosen)))));
+  };
+  socket.on('host:file', f => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f.text], { type: 'text/markdown' })); a.download = f.name; a.click(); URL.revokeObjectURL(a.href); });
+  function renderShow(s) {
+    const a = s.audio || {}; $('auMusic').checked = !!a.music; $('auComm').checked = !!a.commentary; $('auVoice').checked = !!a.voice; $('auSing').checked = a.sing !== false; $('auWall').checked = a.wall !== false;
+    if (document.activeElement !== $('auVol')) $('auVol').value = Math.round((a.volume ?? .5) * 100);
+    const t = s.tts || {};
+    $('ttsInfo').textContent = t.enabled ? `🔊 ElevenLabs voice: ${t.voice} · ${t.chars.toLocaleString()} characters used · ${t.cached} from cache${t.failed ? ` · ${t.failed} failed (${t.lastError})` : ''}`
+      : '🔊 No ELEVENLABS_API_KEY on the server: the big screen uses the computer\'s built-in voice instead.';
+    $('vcBox').hidden = !t.enabled;
+    $('wallBtn').textContent = s.wall?.on ? '💌 Hide the Thank-You Wall' : `💌 Show the Thank-You Wall (${s.wall?.notes || 0})`;
+    $('wallBtn').disabled = !s.wall?.on && !s.wall?.notes; $('wallDl').disabled = !s.wall?.missed;
+    // audience questions
+    const q = s.suggest || {}, lobby = s.phase === 'lobby';
+    $('sgCard').hidden = !lobby && !q.picked;
+    const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = fn; return b; };
+    const bs = [];
+    if (lobby && !q.open && !q.picking) bs.push(btn(q.picked ? '🙋 Start over with new suggestions' : '🙋 Open question suggestions', 'green', () => { if (!s.players.some(p => p.ready && !p.bot) || confirm('Some people already finished their dossier. Opening suggestions means they will answer the new questions instead. Continue?')) cmd('suggest:open'); }));
+    if (q.open) { bs.push(btn('🤖 AI: pick the top 10 and send them', 'gold', () => { if (q.list.length >= 10 || confirm(`Only ${q.list.length} suggestion(s) so far. The AI will write the rest to make 10. Go ahead?`)) cmd('suggest:pick'); })); bs.push(btn('Cancel', '', () => cmd('suggest:close'))); }
+    $('sgBtns').replaceChildren(...bs);
+    $('sgInfo').textContent = q.picking ? '🤖 The AI is choosing…' : q.open ? `${q.list.length} suggestion(s) from ${s.players.length} player(s). Phones show the suggestion board now.`
+      : q.picked ? `✅ Questions set${q.source === 'gemini' ? ' by Gemini' : ' by votes (Gemini was unavailable)'}. Everyone is answering them now.` : '';
+    const items = q.picked && !q.open ? q.picked.map((x, i) => `${i + 1}. ${x.ai ? '🤖' : '🙋'} ${x.q}  (clue level ${x.level})`) : q.list?.map(x => `👍 ${x.votes}  ${x.text}`) || [];
+    $('sgItems').replaceChildren(...items.map(t => Object.assign(document.createElement('div'), { textContent: t, style: 'padding:6px 0;border-bottom:1px dashed var(--line)' })));
+  }
+
   socket.on('host:results', d => {
     if (pendingView === 'transcript') {
       if (!d.transcript) return toast('No transcript saved for that session', true);
@@ -454,8 +593,18 @@
   $('resModal').onclick = e => { if (e.target === $('resModal')) $('resModal').hidden = true; };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('resModal').hidden = true; });
 
+  const rosHome = document.createComment('names'); $('rosCard').before(rosHome);
+  function renderRoster(s) {
+    const has = !!s.session, card = $('rosCard');
+    if (!rosterLoaded) { $('roster').value = s.roster.join('\n'); $('rosBox').open = !s.roster.length; rosterLoaded = true; }
+    if (has && card.parentNode === $('noSession')) rosHome.after(card); else if (!has && card.parentNode !== $('noSession')) $('pastBox').before(card);   // paste names before starting, too
+    card.style.textAlign = 'left'; card.style.marginTop = has ? '' : '18px';
+    $('rosterCount').textContent = s.roster.length ? `· ${s.roster.length} names${has ? `, ${s.absent.length} not here yet` : ''}` : '· none yet';
+    $('rosOff').textContent = has && s.offList.length ? `⚠️ Joined with a name that isn't on the list: ${s.offList.join(', ')}. Add them to the list, or press Remove in Players so they can pick their name.` : '';
+    $('rosAbsent').textContent = has && s.roster.length ? (s.absent.length ? `Not here yet (${s.absent.length}): ${s.absent.join(', ')}` : '🎉 Everyone on the list has joined!') : '';
+  }
   function renderSession(s) {
-    const has = !!s.session;
+    const has = !!s.session; renderRoster(s);
     $('noSession').hidden = has; $('sessionBar').hidden = !has; $('gameArea').hidden = !has;
     if (has) {
       $('sbName').textContent = s.session.name;
@@ -494,10 +643,14 @@
     const tb = $('players'); tb.replaceChildren();
     for (const p of st.players.filter(p => p.name.toLowerCase().includes(q))) {
       const tr = document.createElement('tr');
-      for (const v of [p.name + (p.bot ? ' 🤖' : ''), p.ready ? '✅' : '⏳ filling in', p.online ? '🟢' : '⚪', p.met, p.guesses]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+      for (const v of [p.name + (p.bot ? ' 🤖' : ''), p.ready ? '✅' : st.qOpen ? '⏳ filling in' : '💤 waiting', p.online ? '🟢' : '⚪', p.met, p.guesses]) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
       const td = document.createElement('td'); const kb = document.createElement('button'); kb.className = 'btn'; kb.textContent = 'Remove';
       kb.setAttribute('aria-label', `Remove ${p.name}`);
       kb.onclick = () => { if (confirm(`Remove ${p.name} from the game?`)) cmd('kick', { nameId: p.nameId }); };
+      const mv = document.createElement('button'); mv.className = 'btn' + (p.moving ? ' gold' : ''); mv.style.marginRight = '6px'; mv.textContent = p.moving ? '📱 Waiting…' : '📱 Switch phone';
+      mv.title = 'Lets this person pick their name again on another phone and keep everything'; mv.setAttribute('aria-label', `Let ${p.name} switch phone`);
+      mv.onclick = () => { cmd('move', { nameId: p.nameId }); if (!p.moving) toast(`${p.name} can now pick their name on the new phone`); };
+      if (!p.bot) td.append(mv);
       td.append(kb); tr.append(td); tb.append(tr);
     }
     $('plCount').textContent = `· ${st.players.length}`;
@@ -510,7 +663,7 @@
     const [e, name, desc] = PH[s.phase];
     $('nowEmoji').textContent = e;
     $('nowPhase').textContent = name + (s.round ? ` · round ${s.round.n}` : '');
-    $('nowDesc').textContent = `${desc}  Clue level ${s.clueLevel}/3.` + (s.phase === 'reveal' ? ` Revealed ${s.reveal.index + 1}/${s.reveal.total}.` : '');
+    $('nowDesc').textContent = `${s.phase !== 'lobby' ? desc : s.qOpen ? `Questions are out: ${s.players.filter(p => p.ready).length} of ${s.players.length} finished.` : `${s.players.length} joined. Phones are waiting for you to send the questions.`}  Clue level ${s.clueLevel}/3.` + (s.phase === 'reveal' ? ` Revealed ${s.reveal.index + 1}/${s.reveal.total}.` : '');
     $('sJoined').textContent = s.players.length;
     $('sReady').textContent = s.players.filter(p => p.ready).length;
     $('sOnline').textContent = s.players.filter(p => p.online).length;
@@ -527,11 +680,11 @@
       textContent: l.enabled ? `✅ Connected · ${l.model}` : '⚠️ Offline: using template conversations (set GEMINI_API_KEY)' }));
     $('llmStats').textContent = `${l.calls} calls · ${l.ok} ok · ${l.failed} failed · ${l.fallback} fallbacks · ${l.inflight} in flight · ${l.queued} queued · avg ${l.avgMs} ms`;
     $('llmErr').textContent = l.lastError ? 'Last error: ' + l.lastError : '';
-    if (!rosterLoaded) { $('roster').value = s.roster.join('\n'); rosterLoaded = true; }
     $('sAsks').textContent = s.asks; $('sSleighs').textContent = s.sleighs;
     $('sleighBtn').disabled = !['village', 'interrogation', 'finalcall'].includes(s.phase);
     renderAutopilot(s);
     renderFinish(s);
+    renderShow(s);
     if (!$('steps').contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') renderSteps();
     if (!document.activeElement || !$('players').contains(document.activeElement)) renderPlayers();
   });

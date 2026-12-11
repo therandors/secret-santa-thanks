@@ -38,7 +38,7 @@ function phone(i) {
   s.on('me', me => {
     const first = !st.me;
     st.me = me;
-    if (!me.dossierDone && !st.sentDossier) {
+    if (!me.dossierDone && !me.waiting && !st.sentDossier) {
       st.sentDossier = true;
       const answers = Object.fromEntries(me.questions.map(q => [q.id, q.options ? pick(q.options) : pick(ANS)]));
       s.emit('dossier', { answers });
@@ -83,11 +83,14 @@ async function main() {
 
   console.log(`Connecting ${N} phones to ${URL} …`);
   for (let i = 0; i < N; i++) { phones.push(phone(i)); await sleep(40); }
+  await sleep(1000);
+  console.log(`waiting room: ${phones.filter(p => p.me?.waiting).length} phones`);
+  if (!process.argv.includes('--autopilot')) host.emit('host:cmd', { cmd: 'questions:open' });
   await sleep(2500);
   console.log(`joined=${stats.joined} dossiers=${stats.dossier}`);
   if (process.argv.includes('--autopilot')) {
     // whole show on fast timers: ~2.5 min
-    host.emit('host:cmd', { cmd: 'autopilot:start', args: { minutes: { village1: 0.3, village2: 0.3, round: 0.3, village3: 0.5, finalcall: 0.3 } } });
+    host.emit('host:cmd', { cmd: 'autopilot:start', args: { minutes: { intro: 0.1, questions: 0.15, village1: 0.3, village2: 0.3, round: 0.3, village3: 0.5, finalcall: 0.3 } } });
     console.log('auto-pilot started');
     while (hs?.phase !== 'results') { await sleep(2000); process.stdout.write(`\r  phase=${hs?.phase} clue=${hs?.clueLevel} step=${hs?.autopilot?.step} reveal=${hs?.reveal?.index}   `); }
     console.log();
