@@ -182,8 +182,9 @@
         <!-- SHOW & SOUND -->
         <section class="card" aria-labelledby="shTitle">
           <h2 id="shTitle">🎙️ Show &amp; sound <span class="muted">(big screen)</span></h2>
+          <p id="sndState" role="status" style="font-weight:700;margin:0 0 10px"></p>
           <button class="btn green" id="promoBtn">🎬 Play the how-to-play intro</button>
-          <button class="btn gold" id="singBtn">🎤 Start the Jingle Bells sing-along</button>
+          <button class="btn gold" id="singBtn">🎤 Start the sing-along</button>
           <button class="btn" id="singStop">⏹ Stop singing</button>
           <button class="btn" id="wallBtn">💌 Show the Thank-You Wall</button>
           <button class="btn" id="wallDl">⬇️ Thank-yous for people who missed it</button>
@@ -198,7 +199,7 @@
           <p class="muted" id="ttsInfo" style="margin:10px 0 0"></p>
           <details id="phBox" style="margin-top:10px">
             <summary>📸 Photos for the sing-along <span class="muted" id="phCount"></span></summary>
-            <p class="muted">These flash up beside the dancing Santa while everyone sings Jingle Bells. About 10 works well (up to 30). Location data is removed when you add them here.</p>
+            <p class="muted">These flash up beside the dancing Santa while everyone sings. A new one flies in about every 3 seconds, so there's time for all 30. Location data is removed when you add them here.</p>
             <label class="btn green" style="display:inline-block;cursor:pointer">➕ Add photos<input type="file" id="phAdd" accept="image/*" multiple class="sr"></label>
             <span class="muted" id="phMsg" role="status"></span>
             <div id="phList" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"></div>
@@ -491,7 +492,7 @@
   let pendingView = null;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // ----- 🙋 questions, 🎙️ sound, 💌 wall -----
-  $('singBtn').onclick = () => { cmd('sing'); toast('🎤 Starting on the big screen (about 2 minutes)'); };
+  $('singBtn').onclick = () => { cmd('sing'); toast('🎤 Starting on the big screen (about 3 minutes)'); };
   $('singStop').onclick = () => cmd('sing:stop');
   $('promoBtn').onclick = () => { cmd('promo'); toast('🎬 Playing on the big screen (about 70 seconds)'); };
   $('wallBtn').onclick = () => cmd('wall', { on: !(st?.wall?.on) });
@@ -549,6 +550,9 @@
   function renderShow(s) {
     const a = s.audio || {}; $('auMusic').checked = !!a.music; $('auComm').checked = !!a.commentary; $('auVoice').checked = !!a.voice; $('auSing').checked = a.sing !== false; $('auWall').checked = a.wall !== false;
     if (document.activeElement !== $('auVol')) $('auVol').value = Math.round((a.volume ?? .5) * 100);
+    const sc = s.screens || { n: 0 };
+    $('sndState').textContent = !sc.n ? '📺 The big screen isn\'t open. Open it first.' : sc.sound ? '🔊 Big-screen sound is ON' : '🔇 Big-screen sound is OFF. Click once on the big-screen page.';
+    $('sndState').style.color = sc.sound ? '#1b8a52' : 'var(--red)';
     const t = s.tts || {};
     $('ttsInfo').textContent = t.enabled ? `🔊 ElevenLabs voice: ${t.voice} · ${t.chars.toLocaleString()} characters used · ${t.cached} from cache${t.failed ? ` · ${t.failed} failed (${t.lastError})` : ''}`
       : '🔊 No ELEVENLABS_API_KEY on the server: the big screen uses the computer\'s built-in voice instead.';

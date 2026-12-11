@@ -19,10 +19,25 @@
       const wet = ctx.createGain(); wet.gain.value = 0.28;
       musicGain.connect(duckGain); musicGain.connect(reverb); reverb.connect(wet); wet.connect(duckGain); duckGain.connect(ctx.destination);
       applyVolume();
+      ctx.onstatechange = soundStatus;
     }
-    ctx.resume();
-    hint.remove();
+    ctx.resume().then(soundStatus, soundStatus);
     startMusic();
+  }
+  // The hint stays until sound is really on, comes back if the browser pauses it, and the host sees the status too.
+  const soundOn = () => ctx?.state === 'running';
+  let toldSound = null;
+  function soundStatus() {
+    const on = soundOn(); hint.classList.toggle('hidden', on); if (on) hint.classList.remove('big');
+    if (on !== toldSound && window.__screenSocket) { toldSound = on; window.__screenSocket.emit('screen:sound', { on }); }
+  }
+  /** Before anything that talks or sings: if sound is off, ask for a click in big letters and wait for it. */
+  async function needSound(stop) {
+    if (soundOn()) return;
+    if (ctx) { await Promise.race([ctx.resume(), sleep(600)]).catch(() => {}); soundStatus(); if (soundOn()) return; }
+    hint.classList.remove('hidden'); hint.classList.add('big');
+    for (let i = 0; i < 450 && !soundOn() && !stop(); i++) await sleep(200);          // up to 90 s, then carry on with captions
+    hint.classList.remove('big'); soundStatus();
   }
   function impulse(sec) {                               // soft synthetic room reverb
     const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -35,7 +50,8 @@
   // browsers only allow sound after a click
   const hint = el('button', 'sound-hint', '🔊 Click anywhere to turn on the sound');
   document.body.appendChild(hint);
-  addEventListener('click', unlock); addEventListener('keydown', unlock, { once: true });
+  for (const ev of ['click', 'keydown', 'touchend']) addEventListener(ev, unlock);
+  setInterval(() => { if (window.__screenSocket) soundStatus(); }, 2000);
 
   // ----------------------------------------------------------------- carols (all public domain)
   const A4 = 440, SEMI = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
@@ -59,7 +75,7 @@
       mel: tune('G4:1 G4:.5 A4:.5 G4:1 E4:1 C4:1 E4:1 G4:2 A4:1 A4:1 G4:1 E4:1 D4:1 G4:1 E4:2 G4:1 G4:.5 A4:.5 G4:1 E4:1 C4:1 E4:1 G4:2 A4:1 A4:1 G4:1 E4:1 D4:1 G4:1 C4:2 ' +
         'F4:1 F4:1 A4:2 G4:1 G4:1 E4:2 D4:1 D4:1 F4:2 E4:1 G4:1 C5:2 G4:1 G4:.5 A4:.5 G4:1 E4:1 C4:1 E4:1 G4:2 A4:1 A4:1 G4:1 E4:1 D4:1 G4:1 C4:2') },
   ];
-  const CH = { C: ['C3', 'E3', 'G3'], D: ['D3', 'F#3', 'A3'], Em: ['E3', 'G3', 'B3'], F: ['F3', 'A3', 'C4'], G: ['G3', 'B3', 'D4'], A: ['A3', 'C#4', 'E4'], B: ['B2', 'D#3', 'F#3'] };
+  const CH = { Am: ['A2', 'C3', 'E3'], E: ['E3', 'G#3', 'B3'], C: ['C3', 'E3', 'G3'], D: ['D3', 'F#3', 'A3'], Em: ['E3', 'G3', 'B3'], F: ['F3', 'A3', 'C4'], G: ['G3', 'B3', 'D4'], A: ['A3', 'C#4', 'E4'], B: ['B2', 'D#3', 'F#3'] };
   let playing = false, lastSong = -1, songTimer = null;
   let bus = null, carolBus = null;                       // where notes are sent: one bus per song, so a song can be stopped
   function stopCarol() { clearTimeout(songTimer); const c = carolBus; carolBus = null; if (c) { c.gain.setTargetAtTime(0, ctx.currentTime, 0.1); setTimeout(() => c.disconnect(), 900); } }
@@ -120,17 +136,38 @@
       let done = false; const finish = () => { if (done) return; done = true; duck(false); resolve(); };
       setTimeout(finish, 20000);
       duck(true);
-      if (url) playClip(url, finish).catch(e => { console.warn('[voice] clip failed, using the computer voice:', e); if (!done) browserVoice(text, finish); });
+      // Santa's recording, tried two ways. The computer's own voice is only for servers without an ElevenLabs key;
+      // with one, a line that can't be played shows as a caption instead of a robot voice.
+      const told = (how, why = '') => window.__screenSocket?.emit('screen:voice', { how, why: String(why).slice(0, 160), ctx: ctx.state, line: text.slice(0, 40) });
+      if (url) playClip(url, finish).catch(e => { told('retry', e); return playTag(url, finish); }).catch(e => { told('caption only', e); finish(); });
+      else if (santaVoiceOn) { told('caption only', 'no recording from the server'); finish(); }
       else browserVoice(text, finish);
     });
   }
   // Played through the page's one AudioContext (unlocked by the first click). Safari refuses separate <audio> clips that no click started.
+  let santaVoiceOn = false;                               // the server has an ElevenLabs key
+  const clipCache = new Map();                             // url → decoded audio, so lines start instantly
+  function getClip(url) {
+    if (!clipCache.has(url)) {
+      const load = async () => {
+        const r = await fetch(url); if (!r.ok) throw new Error('audio ' + r.status);
+        const bytes = await r.arrayBuffer(); return new Promise((ok, no) => ctx.decodeAudioData(bytes, ok, no));
+      };
+      const p = load().catch(() => sleep(400).then(load)); p.catch(() => clipCache.delete(url)); clipCache.set(url, p);
+      if (clipCache.size > 40) clipCache.delete(clipCache.keys().next().value);
+    }
+    return clipCache.get(url);
+  }
+  const preload = list => { if (ctx) for (const c of list) if (c.audio) getClip(c.audio).catch(() => {}); };
+  function playTag(url, cb) {
+    const au = new Audio(url); promo.audio = au; au.volume = Math.min(1, 0.4 + audioCfg.volume * 0.6); au.onended = cb;
+    return new Promise((ok, no) => { au.onerror = () => no(new Error('audio tag failed')); au.play().then(ok, no); });
+  }
   async function playClip(url, cb) {
     const mine = {}; promo.audio = mine; let src = null, stopped = false;
     mine.pause = () => { stopped = true; try { src?.stop(); } catch { /* not started */ } };
-    if (ctx.state !== 'running') await Promise.race([ctx.resume(), sleep(1000)]);
-    const r = await fetch(url); if (!r.ok) throw new Error('audio ' + r.status);
-    const bytes = await r.arrayBuffer(), buf = await new Promise((ok, no) => ctx.decodeAudioData(bytes, ok, no));
+    if (!soundOn()) { await Promise.race([ctx.resume(), sleep(1000)]); if (!soundOn()) throw new Error('sound is ' + ctx.state); }
+    const buf = await getClip(url);
     if (stopped) return cb();
     src = ctx.createBufferSource(); const g = ctx.createGain(); g.gain.value = Math.min(1, 0.4 + audioCfg.volume * 0.6);
     src.buffer = buf; src.connect(g); g.connect(ctx.destination); src.onended = cb; src.start();
@@ -163,7 +200,9 @@
   }
   async function playPromo(scenes) {
     if (promo.on || !scenes?.length) return;
-    promo.on = true; promo.skip = false; speechSynthesis?.cancel?.();
+    promo.on = true; promo.skip = false; await needSound(() => promo.skip);
+    if (promo.skip) { promo.on = false; return; }
+    speechSynthesis?.cancel?.(); preload(scenes);
     pBox.innerHTML = '<div class="pr-snow"></div><div class="pr-k">🎬 HOW TO PLAY</div><div class="pr-title"></div><canvas class="pr-cv" width="1100" height="400"></canvas><div class="pr-text"></div><div class="pr-dots"></div><button class="pr-skip">Skip ⏭</button>';
     pBox.classList.remove('hidden');
     const [title, text, cv, dots] = ['.pr-title', '.pr-text', '.pr-cv', '.pr-dots'].map(q => pBox.querySelector(q));
@@ -187,7 +226,7 @@
   // ================================================================= 🎤 sing-along finale
   // "·" splits a word into sung syllables (never shown). One syllable per melody note, in order.
   const JINGLE = {
-    bpm: 168, chords: 'C C C F F G G C C C C F F G G C ' + 'C C C C F C D G C C C C F C G C',
+    bpm: 144, chords: 'C C C F F G G C C C C F F G G C ' + 'C C C C F C D G C C C C F C G C',
     mel: tune('G3:1 E4:1 D4:1 C4:1 G3:3 G3:.5 G3:.5 G3:1 E4:1 D4:1 C4:1 A3:4 A3:1 F4:1 E4:1 D4:1 B3:4 G4:1 G4:1 F4:1 D4:1 E4:4 ' +
       'G3:1 E4:1 D4:1 C4:1 G3:4 G3:1 E4:1 D4:1 C4:1 A3:3 A3:1 A3:1 F4:1 E4:1 D4:1 G4:1 G4:1 G4:1 G4:1 A4:1 G4:1 F4:1 D4:1 C4:2 G4:2 ' +
       JB + 'E4:1 D4:1 D4:1 E4:1 D4:2 G4:2 ' + JB + 'G4:1 G4:1 F4:1 D4:1 C4:4'),
@@ -196,19 +235,34 @@
       'Jin·gle bells, jin·gle bells,', 'Jin·gle all the way!', 'Oh, what fun it is to ride', 'In a one-·horse o·pen sleigh, hey!',
       'Jin·gle bells, jin·gle bells,', 'Jin·gle all the way!', 'Oh, what fun it is to ride', 'In a one-·horse o·pen sleigh!'],
   };
+  // straight on to this one: everybody knows it (traditional, England; moved to the same key)
+  const WISH = {
+    bpm: 120, bar: 3, pick: 1, chords: 'C F D G E Am G C C G D G C C G C C F D G E Am G C C F D G E Am G C C F D G E Am G C',
+    mel: (() => { const a = 'G3:1 C4:1 C4:.5 D4:.5 C4:.5 B3:.5 A3:1 A3:1 A3:1 D4:1 D4:.5 E4:.5 D4:.5 C4:.5 B3:1 G3:1 G3:1 E4:1 E4:.5 F4:.5 E4:.5 D4:.5 C4:1 A3:1 ', year = 'G3:.5 G3:.5 A3:1 D4:1 B3:1 C4:2 ', here = 'G3:1 A3:1 D4:1 B3:1 C4:2 ', b = 'G3:1 C4:1 C4:1 C4:1 B3:2 B3:1 C4:1 B3:1 A3:1 G3:2 D4:1 E4:1 D4:1 C4:1 G4:1 G3:1 ';
+      return tune(a + year + b + year + a + here + a + here + a + year.replace('C4:2', 'C4:3')); })(),
+    lines: ['We wish you a Mer·ry Christ·mas,', 'We wish you a Mer·ry Christ·mas,', 'We wish you a Mer·ry Christ·mas', 'and a Hap·py New Year!',
+      'Good ti·dings we bring', 'to you and your kin,', 'Good ti·dings for Christ·mas', 'and a Hap·py New Year!',
+      'Now bring us some fig·gy pud·ding,', 'Now bring us some fig·gy pud·ding,', 'Now bring us some fig·gy pud·ding', 'and bring it right here!',
+      'We won’t go un·til we get some,', 'We won’t go un·til we get some,', 'We won’t go un·til we get some,', 'so bring it right here!',
+      'We wish you a Mer·ry Christ·mas,', 'We wish you a Mer·ry Christ·mas,', 'We wish you a Mer·ry Christ·mas', 'and a Hap·py New Year!'],
+  };
+  JINGLE.title = 'JINGLE BELLS'; JINGLE.file = '/audio/jingle-santa.mp3?v=6'; WISH.title = 'WE WISH YOU A MERRY CHRISTMAS'; WISH.file = '/audio/wish-santa.mp3?v=6';
   // → [[{ text, space, at, len } …] …] with times in beats
-  const singLines = (() => { let n = 0, b = 0; return JINGLE.lines.map(l => l.split(' ').flatMap(w => w.split('·').map((s, i, a) => { const len = JINGLE.mel[n++][1], x = { text: s, space: i === a.length - 1, at: b, len }; b += len; return x; }))); })();
+  for (const S of [JINGLE, WISH]) S.parts = (() => { let n = 0, b = 0; return S.lines.map(l => l.split(' ').flatMap(w => w.split('·').map((s, i, a) => { const len = S.mel[n++][1], x = { text: s, space: i === a.length - 1, at: b, len }; b += len; return x; }))); })();
   const sing = { on: false, stop: false };
   const gBox = el('div', 'sing hidden'); ui.appendChild(gBox);
-  let santaVoice = null;                                   // Santa's singing, tuned to this melody; starts SANTA_PAD s before beat 0
+  // Santa's singing, tuned to each melody; his track starts SANTA_PAD seconds before beat 0
   const SANTA_PAD = 0.25;
-  const loadSanta = async () => { try { const r = await fetch('/audio/jingle-santa.mp3'), b = await r.arrayBuffer(); santaVoice = await new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)); } catch (e) { console.warn('[sing] no Santa vocals:', e); } };
+  const loadSanta = async S => { try { const r = await fetch(S.file); if (!r.ok) throw new Error('audio ' + r.status); const b = await r.arrayBuffer(); S.voice = await new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)); } catch (e) { console.warn('[sing] no Santa vocals:', e); } };
   let songBeat = 0, songMouth = 0;
   async function playSing(clips, photos = []) {
     if (sing.on) return;
-    if (ctx && !santaVoice) loadSanta();
+    sing.on = true; sing.stop = false; await needSound(() => sing.stop);
+    if (sing.stop) { sing.on = false; return; }
+    if (ctx) for (const S of [JINGLE, WISH]) if (!S.voice) loadSanta(S);
+    preload(clips);
     photos = photos.map(src => { const i = new Image(); i.src = src; return i; });          // loaded now, shown during the song
-    sing.on = true; sing.stop = false; promo.skip = true;
+    promo.skip = true;
     anQ = []; promo.audio?.pause(); speechSynthesis?.cancel?.();                                     // cut the announcer off: this starts right away
     for (let i = 0; i < 20 && promo.on; i++) await sleep(100);
     const stopped = async () => { while (!sing.stop) await sleep(100); };
@@ -251,7 +305,7 @@
         g.restore();
       }
     })();
-    const [c1, c2, c3, n1, n2, n3, bye] = clips;
+    const [c1, c2, c3, n1, n2, n3, more, bye] = clips;
     say('Everybody, UNMUTE! 🎤', 'Find that little microphone button and click it'); await ask(c1, 5000);
     if (!sing.stop) { go('again'); say('I still see a few on mute… 👀', 'Yes, YOU, behind the cocoa mug!'); await ask(c2, 5000); }
     if (!sing.stop) { go('ready'); say('Now we’re talking! 🎄', 'Jingle Bells, nice and loud. The words will be right here'); await ask(c3, 300); }
@@ -263,8 +317,14 @@
     if (!sing.stop) {
       showing = photos.filter(p => p.complete && p.naturalWidth);
       const stopPhotos = runPhotos(gBox.querySelector('.sing-ph'), showing);
-      go('sing'); gBox.classList.add('song'); kick.textContent = '🎵 JINGLE BELLS · EVERYBODY SING!'; title.textContent = sub.textContent = '';
-      await until(karaoke(lyr)); stopPhotos();
+      go('sing'); gBox.classList.add('song'); for (const S of [JINGLE, WISH]) {
+        if (S === WISH) { kick.textContent = '🔔'; lyr.textContent = ''; gBox.classList.remove('song'); say('One more! 🎄', ''); await ask(more, 200); gBox.classList.add('song'); }
+        if (sing.stop) break;
+        kick.textContent = `🔔 ${S.title} · EVERYBODY SING!`; title.textContent = sub.textContent = '';
+        if (!S.voice) { if (ctx) await until(Promise.race([loadSanta(S), sleep(5000)])); }          // never start without Santa because of a slow download
+        await until(karaoke(lyr, S));
+      }
+      stopPhotos();
       gBox.classList.remove('song'); lyr.textContent = '';
     }
     if (!sing.stop) { kick.textContent = '🎄 🎅 🎄'; say('Merry Christmas, everybody!', 'Thank you for playing, and thank you for singing'); await ask(bye, 3500); }
@@ -287,16 +347,22 @@
     return () => { clearInterval(timer); box.replaceChildren(); };
   }
   let endSong = null;
-  function karaoke(box) {
-    const beat = 60 / JINGLE.bpm, lead = 0.5, real = ctx?.state === 'running', clock = () => (real ? ctx.currentTime : performance.now() / 1000), start = clock() + lead, total = JINGLE.mel.reduce((a, [, n]) => a + n, 0);
+  function karaoke(box, S) {
+    const singLines = S.parts, bar = S.bar || 4, pick = S.pick || 0;
+    const beat = 60 / S.bpm, lead = 0.5, real = ctx?.state === 'running', clock = () => (real ? ctx.currentTime : performance.now() / 1000), start = clock() + lead, total = S.mel.reduce((a, [, n]) => a + n, 0);
     if (real) {
       stopCarol();                                         // any background carol makes way
       const out = ctx.createGain(); out.gain.value = Math.max(0.35, audioCfg.volume) * 0.9; out.connect(ctx.destination); bus = out;
-      let b = 0; for (const [f, n] of JINGLE.mel) { bell(start + b * beat, f, n * beat, 0.2); bell(start + b * beat, f * 2, n * beat, 0.07); b += n; }
-      JINGLE.chords.split(' ').forEach((c, i) => { CH[c].forEach(n => pad(start + i * 4 * beat, freq(n), 4 * beat, 0.035)); for (const k of [0, 2]) pad(start + (i * 4 + k) * beat, freq(CH[c][0]) / 2, beat, 0.09); for (let k = 0; k < 4; k++) sleigh(start + (i * 4 + k) * beat); });
-      if (santaVoice && audioCfg.voice) {                  // Santa leads the singing
-        const v = ctx.createBufferSource(), vg = ctx.createGain(); v.buffer = santaVoice; vg.gain.value = 0.95; v.connect(vg); vg.connect(out); v.start(start - SANTA_PAD);
-        console.log('🎅 Santa is singing');
+      let b = 0; for (const [f, n] of S.mel) { bell(start + b * beat, f, n * beat, 0.15); bell(start + b * beat, f * 2, n * beat, 0.05); b += n; }
+      S.chords.split(' ').forEach((c, i) => {
+        const t = start + (pick + i * bar) * beat;
+        CH[c].forEach(n => pad(t, freq(n), bar * beat, 0.035));
+        for (const k of bar === 4 ? [0, 2] : [0]) pad(t + k * beat, freq(CH[c][0]) / 2, beat, 0.09);
+        for (let k = 0; k < bar; k++) sleigh(t + k * beat);
+      });
+      if (S.voice && audioCfg.voice) {                  // Santa leads the singing
+        const v = ctx.createBufferSource(), vg = ctx.createGain(); v.buffer = S.voice; vg.gain.value = 1.2; v.connect(vg); vg.connect(out); v.start(start - SANTA_PAD);
+        console.log('🎅 Santa is singing', S.title);
       }
       endSong = () => { endSong = null; out.gain.setTargetAtTime(0, ctx.currentTime, 0.15); setTimeout(() => out.disconnect(), 1200); };
     }
@@ -308,7 +374,9 @@
       let i = singLines.findIndex(l => { const z = l[l.length - 1]; return b < z.at + z.len - 0.25; }); if (i < 0) i = singLines.length - 1;   // turn the page just before the next line
       if (i !== shown) {
         shown = i; const now = el('div', 'ly-now'), next = el('div', 'ly-next', singLines[i + 1] ? singLines[i + 1].map(s => s.text + (s.space ? ' ' : '')).join('') : '🎄');
-        spans = singLines[i].map(s => { const x = el('span', '', s.text); now.append(x); if (s.space) now.append(' '); return [x, s]; });
+        // whole words light up, even when they're sung over several notes (Merry, Christmas)
+        const wordsOf = singLines[i].reduce((ws, s, k, l) => { if (!k || l[k - 1].space) ws.push({ text: '', at: s.at, len: 0 }); const w = ws[ws.length - 1]; w.text += s.text; w.len += s.len; return ws; }, []);
+        spans = wordsOf.map(w => { const x = el('span', '', w.text); now.append(x, ' '); return [x, w]; });
         box.replaceChildren(now, next);
         const w = now.offsetWidth, room = gBox.clientWidth * 0.9; if (w > room) now.style.fontSize = Math.floor(108 * room / w) + 'px';   // long lines shrink to fit
       }
@@ -360,6 +428,7 @@
     socket.on('state', st => {
       phase = st.phase;
       if (promo.on && !['lobby', 'closed'].includes(phase)) promo.skip = true;       // game started: the intro makes way
+      santaVoiceOn = !!st.santaVoice;
       if (st.audio) { const was = audioCfg; audioCfg = { ...audioCfg, ...st.audio }; if (was.music !== audioCfg.music || was.volume !== audioCfg.volume) applyVolume(); if (!audioCfg.voice) speechSynthesis?.cancel?.(); }
       renderWall(st.wall); renderSuggest(st.suggest);
     });

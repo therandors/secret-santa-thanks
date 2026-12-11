@@ -597,12 +597,13 @@ async function record(list) {
   return out;
 }
 
-// 🎤 Sing-along finale: ask everyone to unmute (twice!), count to three, then Jingle Bells with the words on the big screen
+// 🎤 Sing-along finale: ask everyone to unmute (twice!), count to three, then Jingle Bells and We Wish You a Merry Christmas with the words on the big screen
 const SING = [
   { style: '[laughs heartily] [excited]', text: 'Ho ho ho! What a game! Now, before anybody sneaks off, I need EVERYBODY to unmute! Find that little microphone button, and give it a click!' },
   { style: '[laughs] [playful]', text: 'Hold on, hold on! I can still see a few of you on mute! Yes, YOU, hiding behind that cocoa mug! Unmute right now, or the reindeer eat your cookies!' },
   { style: '[excited]', text: "Now THAT is what I like to hear! We're singing Jingle Bells, nice and loud, and the words are right here on the screen. On the count of three!" },
   { style: '[excited]', text: 'One!' }, { style: '[excited]', text: 'Two!' }, { style: '[shouting]', text: 'Three!' },
+  { style: '[laughs] [excited]', text: "Ho ho ho! Don't you DARE stop now! One more, and I know you ALL know this one!" },
   { style: '[laughs heartily] [warmly]', text: 'Ho ho ho! That was BEAUTIFUL! Merry Christmas, everybody, and thank you for playing!' },
 ];
 // 📸 party photos shown during the song: drop files in <data folder>/photos, or add them in /host
@@ -896,7 +897,7 @@ function screenSnapshot() {
     agents: (game.phase === 'lobby' ? players() : ready()).map(agentCard), joined: players().length, ready: ready().length,   // in the lobby, elves land as people join
     stations: STATIONS, friendships: fr, conversations: game.encounters.filter(e => e.kind === 'agent').length,
     publicUrl: PUBLIC_URL, session: game.session && { name: game.session.name }, resultsAt: game.schedule?.resultsAt || null,
-    audio: game.audio, wall: game.wall ? wallView() : null,
+    audio: game.audio, santaVoice: ttsStats.enabled, wall: game.wall ? wallView() : null,
     suggest: game.suggest?.open || game.suggest?.picking ? { picking: game.suggest.picking, count: game.suggest.list.length,
       top: [...game.suggest.list].sort((a, b) => b.votes.length - a.votes.length).slice(0, 6).map(x => ({ text: x.text, votes: x.votes.length })) } : null,
   };
@@ -925,6 +926,7 @@ function hostSnapshot() {
     session: game.session, sessions: sessionsCache, dataDir: DATA_DIR, replaying: screenReplay?.id || null,
     options: game.options, sleighs: game.sleighs,
     schedule: game.schedule,
+    screens: (ids => ({ n: ids.length, sound: ids.filter(id => io.sockets.sockets.get(id)?.data.sound).length }))([...(io.sockets.adapter.rooms.get('screen') || [])].filter(id => io.sockets.sockets.get(id)?.data.sound !== undefined)),
     audio: game.audio, tts: ttsStats, wall: { on: !!game.wall, notes: wallNotes().length, missed: missedNotes().length }, absent: absentNames(), offList: game.roster.length ? players().filter(p => !p.bot && !game.roster.some(n => fold(n) === fold(rosterOf(p)))).map(p => p.realName) : [],
     suggest: { open: !!game.suggest?.open, picking: !!game.suggest?.picking, source: game.suggest?.source, joined: players().length,
       list: [...(game.suggest?.list || [])].sort((a, b) => b.votes.length - a.votes.length).map(x => ({ text: x.text, votes: x.votes.length })),
@@ -1175,7 +1177,7 @@ app.post('/host/photos', hostOnly, express.raw({ type: 'image/*', limit: '10mb' 
   res.json(photoList());
 });
 app.delete('/host/photos/:id', hostOnly, (req, res) => { const p = photoList().find(x => x.id === req.params.id); if (p) fs.unlinkSync(path.join(PHOTO_DIR, p.file)); res.json(photoList()); });
-app.get('/audio/:name', (req, res, next) => { if (req.params.name === 'jingle-santa.mp3') return next();   // that one ships with the app
+app.get('/audio/:name', (req, res, next) => { if (/^[a-z]+-santa\.mp3$/.test(req.params.name)) return next();   // Santa's songs ship with the app
   const f = audioPath(req.params.name); if (!f || !fs.existsSync(f)) return res.status(404).end(); res.type('audio/mpeg').sendFile(f); });
 app.get('/healthz', (req, res) => res.json({ ok: true, players: players().length, phase: game.phase }));
 app.get('/qr.svg', async (req, res) => {
@@ -1382,6 +1384,9 @@ io.on('connection', socket => {
   });
 
   // ---------- big screen ----------
+  let voiceReports = 0;
+  socket.on('screen:sound', ({ on } = {}) => { if (socket.rooms.has('screen')) { socket.data.sound = !!on; console.log('[screen] sound', on ? 'on' : 'OFF'); } });
+  socket.on('screen:voice', ({ how, why, ctx, line } = {}) => { if (++voiceReports <= 50) console.warn('[screen voice]', ...[how, why, `sound=${ctx}`, line].map(x => clean(x, 160))); });
   socket.on('screen:hello', () => { socket.join('screen'); socket.emit('state', screenSnapshot()); });
 
   // ---------- host ----------

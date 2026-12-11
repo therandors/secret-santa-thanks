@@ -275,3 +275,6 @@ body[data-phase="closed"] .lb-qr, body[data-phase="closed"] .lb-count, body[data
 .ph-card.gone { opacity: 0; transform: translate(calc(var(--s) * 260px), 40px) rotate(calc(var(--r) * 5)) scale(.6); }
 @keyframes phIn { from { opacity: 0; transform: translate(calc(var(--s) * 520px), -60px) rotate(calc(var(--s) * 28deg)) scale(.55); } }
 .ph-flash { position: absolute; inset: 0; background: #fff; border-radius: 6px; animation: phFlash .7s .2s ease-out both; pointer-events: none; } @keyframes phFlash { 0% { opacity: 0; } 12% { opacity: .95; } 100% { opacity: 0; } }
+
+.sound-hint.hidden { display: none; }
+.sound-hint.big { inset: 0; transform: none; width: 100%; border-radius: 0; font-size: 5vw; background: radial-gradient(circle at 50% 40%, #ffe08a, #f4b942); animation: none; }

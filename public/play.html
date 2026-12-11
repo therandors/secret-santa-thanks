@@ -428,7 +428,8 @@
 
   // ================= state =================
   let me = null, skew = 0, tab = 'Chats', openThread = null, sheet = null;
-  let seen = store.get('seen', {});           // threadId -> message count seen
+  let seen = store.get('seen', {});           // Santa HQ and live chat: how many messages were seen
+  let readAt = store.get('readAt', {});       // agent chats: server time of the newest message seen
   let lastRoundN = null, lastPhase = null;
   const socket = io({ transports: ['websocket', 'polling'] });
 
@@ -671,8 +672,12 @@
     }
     return [...map.values()].sort((a, b) => b.last - a.last);
   }
-  const unread = t => Math.max(0, t.count - (seen[t.id] || 0));
-  function markSeen(id, count) { if ((seen[id] || 0) !== count) { seen[id] = count; store.set('seen', seen); } }
+  // only messages from others count, and only those newer than the last time this chat was open
+  const lineTimes = t => t.files.flatMap(f => f.lines.filter(l => !l.me).map(l => l.t || f.at));
+  const unread = t => lineTimes(t).filter(at => at > (readAt[t.id] || 0)).length;
+  // marking as read also redraws the list behind the chat, so its number is gone when you go back
+  function markSeen(id, count) { if ((seen[id] || 0) !== count) { seen[id] = count; store.set('seen', seen); renderChats(); } }
+  function markRead(t) { const at = Math.max(0, ...lineTimes(t)); if (at > (readAt[t.id] || 0)) { readAt[t.id] = at; store.set('readAt', readAt); renderChats(); } }
   function hqMessages() {
     const list = [
       { text: `Welcome, Agent ${me.codename}! 🎄 Your agent is out in the village. Every chat it has shows up here as its own conversation.` },
@@ -737,7 +742,7 @@
     }
     $('chatList').replaceChildren(...rows, ts.length ? '' : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🧝'),
       q ? 'No agent matches that search.' : 'Your agent is still looking for someone to talk to… New conversations will pop up here.'));
-    const totalUnread = ts.reduce((n, t) => n + unread(t), 0) + Math.max(0, hq.length - (seen.hq || 0)) + (me.round ? unreadLive() : 0);
+    const totalUnread = threads().reduce((n, t) => n + unread(t), 0) + Math.max(0, hq.length - (seen.hq || 0)) + (me.round ? unreadLive() : 0);
     $('bChats').textContent = totalUnread; $('bChats').classList.toggle('hidden', !totalUnread);
   }
   const groupTitle = c => c.partners.map(p => p.codename).join(', ');
@@ -883,7 +888,7 @@
           h('div', { style: 'flex:1;min-width:0' }, h('b', {}, g ? `Your guess: ${g}` : `Who is ${a.codename}?`), h('div', { class: 'muted' }, a.locked ? 'Locked in 🔒' : 'Read the clues, ask questions, then make your call.')),
           a.locked ? null : h('button', { class: 'btn red', onclick: () => openSheet(a.agentId) }, g ? 'Change' : 'Guess'));
       }
-      markSeen(t.id, count);
+      markRead(t);
     }
     box.replaceChildren(...content);
     if (nearBottom) box.scrollTop = box.scrollHeight;

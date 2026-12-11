@@ -81,9 +81,9 @@ In `/host`, **⏱ Auto-pilot** runs everything on timers. You can pause, skip or
 To save time, **open the session a day early and send the questions**, so everyone answers at their desk.
 
 ## 🎤 The sing-along finale
-After the results and the Thank-You Wall, Santa asks everyone on the call to **unmute**, spots a few "still muted" elves and asks again, counts to three, and the room sings **Jingle Bells** (public domain) with the words lighting up on the big screen. It takes about 2 minutes. In `/host` → *Show & sound* you can start it yourself, stop it, or turn off the automatic start. It waits while the Thank-You Wall is showing.
+After the results and the Thank-You Wall, Santa asks everyone on the call to **unmute**, spots a few "still muted" elves and asks again, counts to three, and the room sings **Jingle Bells** and **We Wish You a Merry Christmas** (both public domain) with the words lighting up on the big screen. It takes about 3 minutes. In `/host` → *Show & sound* you can start it yourself, stop it, or turn off the automatic start. It waits while the Thank-You Wall is showing.
 
-Santa sings along in his own voice and dances while photos flash up beside him. Add photos in `/host` → *Show & sound* → **📸 Photos for the sing-along**, or copy JPG/PNG files into the `photos` folder inside the data folder (`/var/lib/secret-agents/photos` on AWS). Around 10 works well; without photos, Santa takes center stage.
+Santa sings along in his own voice and dances while photos flash up beside him. Add photos in `/host` → *Show & sound* → **📸 Photos for the sing-along**, or copy JPG/PNG files into the `photos` folder inside the data folder (`/var/lib/secret-agents/photos` on AWS). Up to 30 fit, one about every 3 seconds; without photos, Santa takes center stage.
 
 On a video call, share the big-screen tab **with sound**. The "muted" elves are pretend: the game can't see who is really muted.
 

@@ -94,7 +94,7 @@ export async function speak(text, style = '') {
 }
 async function render(text, style) {
   try {
-    const v = await currentVoice();
+    const v = await currentVoice(); let tries = 0;
     for (;;) {
       const at = mode, m = MODES[at], tags = /^eleven_v[3-9]/.test(m.model), said = tags && style ? `${style} ${text}` : text;
       const key = JSON.stringify([m, v.id, said]), name = fileFor(key);
@@ -105,6 +105,7 @@ async function render(text, style) {
         ttsStats.calls++; ttsStats.chars += said.length; ttsStats.model = m.model;
         return url;
       } catch (e) {
+        if ((!e.status || e.status === 429 || e.status >= 500) && tries++ < 2) { await new Promise(r => setTimeout(r, 1200 * tries)); continue; }   // busy or a network blip: try again
         if (![400, 422].includes(e.status) || at >= MODES.length - 1) throw e;
         if (mode === at) { mode = at + 1; console.warn('[tts] option not accepted, trying a simpler one:', e.message); }
       }
